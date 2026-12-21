@@ -22,6 +22,7 @@ internal class SafeFile(private val file: File) {
     fun <T : Any> read(parse: (String) -> T): Loaded<T> {
         var damaged = false
         for (candidate in listOf(file, backup)) {
+            println("TRACE read $candidate exists=${candidate.exists()} len=${candidate.length()}")
             if (!candidate.exists()) continue
             try {
                 return Loaded(parse(candidate.readText()), damaged)

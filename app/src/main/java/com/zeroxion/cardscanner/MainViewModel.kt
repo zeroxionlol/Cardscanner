@@ -138,8 +138,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        println("TRACE vm init " + System.identityHashCode(this) + " " + app.filesDir + " " + app.filesDir.list()?.toList())
         viewModelScope.launch {
-            when (store.load()) {
+            val r = try { store.load() } catch (e: Throwable) { println("TRACE load warf $e"); e.printStackTrace(System.out); throw e }
+            println("TRACE load fertig $r items=${store.items.value.size}")
+            when (r) {
                 LoadResult.OK -> Unit
                 LoadResult.RESTORED ->
                     notify("Gespeicherte Daten waren beschädigt. Die letzte Sicherung wurde geladen.")

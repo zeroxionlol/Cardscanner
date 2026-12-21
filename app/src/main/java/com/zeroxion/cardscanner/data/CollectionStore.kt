@@ -56,7 +56,9 @@ class CollectionStore(context: Context) {
      */
     private suspend fun <T> locked(block: () -> T): T = withContext(Dispatchers.IO) {
         mutex.withLock {
+            println("TRACE locked loadResult=$loadResult " + Thread.currentThread().name)
             if (loadResult == null) loadResult = readAll()
+            println("TRACE gelesen $loadResult " + _items.value.size)
             block()
         }
     }
