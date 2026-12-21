@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 /** Wie das Lesen der gespeicherten Daten ausging. */
@@ -268,5 +269,49 @@ class CollectionStore(context: Context) {
                 )
             },
         )
+    }
+
+    // ---------- Export und Import ----------
+
+    /** Die ganze Sammlung zu einem Zeitpunkt, für den Export. */
+    suspend fun snapshot(): CollectionData = locked { current() }
+
+    private fun current() = CollectionData(_items.value, _groups.value, _binders.value)
+
+    /** Was der Import von [file] ändern würde. Ändert selbst nichts. */
+    suspend fun previewImport(file: ImportFile): ImportPreview = locked {
+        val current = current()
+        val missing = current.photoPaths.count { it in file.staged && !File(it).exists() }
+        CollectionMerge.merge(current, file.data, replace = false).preview.copy(missingPhotos = missing)
+    }
+
+    /**
+     * Übernimmt [file]. Neues kommt hinzu; Karten und Binder, die auf dem Gerät anders sind als in der Datei,
+     * werden nur mit [replace] ersetzt.
+     */
+    suspend fun applyImport(file: ImportFile, replace: Boolean): ImportPreview = locked {
+        val before = current()
+        val merged = CollectionMerge.merge(before, file.data, replace)
+        val moved = ArrayList<String>()
+        try {
+            // Erst die Fotos, dann die Einträge: So zeigt kein Eintrag auf ein Foto, das noch fehlt.
+            for (path in merged.data.photoPaths) {
+                val source = file.staged[path] ?: continue
+                val target = File(path)
+                if (target.exists()) continue
+                target.parentFile?.mkdirs()
+                if (!source.renameTo(target)) throw IOException("Foto konnte nicht gespeichert werden")
+                moved += path
+            }
+            saveGroups(merged.data.groups)
+            saveItems(merged.data.items)
+            saveBinders(merged.data.binders)
+        } catch (e: IOException) {
+            val used = current().photoPaths
+            moved.filterNot { it in used }.forEach(::deleteFile)
+            throw e
+        }
+        (before.photoPaths - merged.data.photoPaths).forEach(::deleteFile)
+        merged.preview
     }
 }

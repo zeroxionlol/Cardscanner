@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
@@ -54,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,6 +79,7 @@ fun CollectionScreen(
 ) {
     val items by vm.items.collectAsStateWithLifecycle()
     val groups by vm.groups.collectAsStateWithLifecycle()
+    val binders by vm.binders.collectAsStateWithLifecycle()
     val refresh by vm.refresh.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableIntStateOf(SORT_NEW) }
@@ -85,6 +88,7 @@ fun CollectionScreen(
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var pickingTheme by remember { mutableStateOf(false) }
+    var showingBackup by remember { mutableStateOf(false) }
     val typeTheme by vm.typeTheme.collectAsStateWithLifecycle()
 
     val activeGroup = groups.firstOrNull { it.id == groupFilter }
@@ -127,6 +131,7 @@ fun CollectionScreen(
                             refresh = refresh,
                             onRefresh = vm::refreshAll,
                             onTheme = { pickingTheme = true },
+                            onBackup = { showingBackup = true },
                             modifier = Modifier.weight(1f),
                         )
                         Column(
@@ -145,6 +150,7 @@ fun CollectionScreen(
                             refresh = refresh,
                             onRefresh = vm::refreshAll,
                             onTheme = { pickingTheme = true },
+                            onBackup = { showingBackup = true },
                             modifier = Modifier.fillMaxWidth(),
                         )
                         CollectionSearchField(query = query, onChange = { query = it })
@@ -195,7 +201,7 @@ fun CollectionScreen(
 
         if (items.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                EmptyState(onScan)
+                EmptyState(onScan, onImport = { showingBackup = true })
             }
         } else {
             if (shown.isEmpty()) {
@@ -227,6 +233,13 @@ fun CollectionScreen(
             onDismiss = { pickingTheme = false },
         )
     }
+
+    BackupUi(
+        vm = vm,
+        showSheet = showingBackup,
+        canExport = items.isNotEmpty() || groups.isNotEmpty() || binders.isNotEmpty(),
+        onDismissSheet = { showingBackup = false },
+    )
 
     if (creating) {
         NameDialog(
@@ -318,6 +331,7 @@ private fun ValueHero(
     refresh: RefreshState,
     onRefresh: () -> Unit,
     onTheme: () -> Unit,
+    onBackup: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val total = remember(items) { items.sumOf { it.totalPrice } }
@@ -346,22 +360,9 @@ private fun ValueHero(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Spacer(Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.18f))
-                        .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
-                        .clickable(onClick = onTheme),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Rounded.Palette,
-                        contentDescription = "Farbwelt wählen",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
+                HeroIcon(Icons.Rounded.Palette, "Farbwelt wählen", onTheme)
+                Spacer(Modifier.width(8.dp))
+                HeroIcon(Icons.Rounded.ImportExport, "Sammlung sichern oder importieren", onBackup)
             }
             Text(
                 text = if (total > 0.0) formatEuro(total) else "0,00 €",
@@ -419,8 +420,24 @@ private fun ValueHero(
     }
 }
 
+/** Kleiner runder Knopf neben der Überschrift der Wert-Kachel. */
 @Composable
-private fun EmptyState(onScan: () -> Unit) {
+private fun HeroIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.18f))
+            .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(16.dp))
+    }
+}
+
+@Composable
+private fun EmptyState(onScan: () -> Unit, onImport: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -455,6 +472,7 @@ private fun EmptyState(onScan: () -> Unit) {
         Button(onClick = onScan, shape = RoundedCornerShape(50)) {
             Text("Erste Karte scannen")
         }
+        TextButton(onClick = onImport) { Text("Sicherung importieren") }
     }
 }
 
