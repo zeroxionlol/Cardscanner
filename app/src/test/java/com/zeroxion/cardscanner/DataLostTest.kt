@@ -40,6 +40,33 @@ class DataLostTest {
     private fun setAsideFiles() =
         app.filesDir.listFiles().orEmpty().filter { it.name.startsWith("collection.json.defekt-") }
 
+    // Vorübergehend: Diagnose für den Build auf GitHub
+    private fun dump(label: String, activity: MainActivity) {
+        val vm = ViewModelProvider(activity)[MainViewModel::class.java]
+        println("DIAG $label sameApp=${activity.application === app} same2=${RuntimeEnvironment.getApplication() === app}")
+        println("DIAG dirs test=${app.filesDir} act=${activity.application.filesDir}")
+        println("DIAG files=${app.filesDir.listFiles()?.map { it.name + ":" + it.length() }}")
+        println("DIAG vm items=${vm.items.value.size} lost=${vm.dataLost.value} state=${activity.lifecycle.currentState}")
+        println("DIAG looper idle=${shadowOf(Looper.getMainLooper()).isIdle} thread=${Thread.currentThread().name}")
+        Thread.getAllStackTraces().forEach { (t, st) ->
+            if (t.name.contains("Dispatcher") || t.name.contains("Main")) {
+                println("DIAG ${t.name} ${t.state}")
+                st.take(25).forEach { println("DIAG     $it") }
+            }
+        }
+    }
+
+    private fun diagnosed(label: String, activity: MainActivity, block: () -> Unit) {
+        dump("$label vorher", activity)
+        try {
+            block()
+        } catch (e: Throwable) {
+            dump("$label nachher", activity)
+            e.printStackTrace(System.out)
+            throw e
+        }
+    }
+
     @Test
     fun warningStaysUntilConfirmed() {
         file.writeText("kaputt")
@@ -64,7 +91,7 @@ class DataLostTest {
     fun dialogIsShownOnStartUntilConfirmed() {
         file.writeText("kaputt")
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+        diagnosed("dialog", controller.get()) { compose.waitUntil(10_000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() } }
         compose.onNodeWithText(title).assertIsDisplayed()
 
         compose.onNodeWithText("Verstanden").performClick()
@@ -83,10 +110,10 @@ class DataLostTest {
 
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val vm = ViewModelProvider(controller.get())[MainViewModel::class.java]
-        compose.waitUntil(10_000) {
+        diagnosed("ohne", controller.get()) { compose.waitUntil(10_000) {
             shadowOf(Looper.getMainLooper()).idle()
             vm.items.value.isNotEmpty()
-        }
+        } }
         compose.onNodeWithText(title).assertDoesNotExist()
         controller.pause().stop().destroy()
     }
