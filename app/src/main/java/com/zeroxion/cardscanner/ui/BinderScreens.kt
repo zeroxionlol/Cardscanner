@@ -52,13 +52,11 @@ import androidx.compose.material.icons.automirrored.rounded.LastPage
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -99,7 +97,6 @@ import com.zeroxion.cardscanner.data.BinderLayout
 import com.zeroxion.cardscanner.data.CardGroup
 import com.zeroxion.cardscanner.data.CollectionItem
 import kotlinx.coroutines.launch
-import java.io.File
 
 private const val CARD_RATIO = 63f / 88f
 
@@ -228,9 +225,7 @@ private fun BinderCover(
     modifier: Modifier = Modifier,
     override: Any? = null,
 ) {
-    val coverFile = remember(binder.coverPath) {
-        binder.coverPath?.let { File(it) }?.takeIf { it.exists() }
-    }
+    val coverFile = rememberPhoto(binder.coverPath)
     val model = override ?: coverFile
     Box(modifier.background(typeBrushFor(binder.id)), contentAlignment = Alignment.Center) {
         if (model != null) {
@@ -350,9 +345,7 @@ fun BinderEditorDialog(
             removeCover = false
         }
     }
-    val existing = remember(initial?.coverPath) {
-        initial?.coverPath?.let { File(it) }?.takeIf { it.exists() }
-    }
+    val existing = rememberPhoto(initial?.coverPath)
     val preview: Any? = newCover ?: existing.takeIf { !removeCover }
     val valid = name.trim().isNotEmpty()
     fun pick() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -446,7 +439,7 @@ fun BinderEditorDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BinderLayout.all.forEach { option ->
                             SetChip(
-                                label = "${option.label}",
+                                label = option.label,
                                 selected = option == layout,
                                 onClick = { layout = option },
                             )
@@ -867,7 +860,7 @@ private fun BinderSlot(
                     tint = if (target) primary else outline,
                 )
             } else {
-                val photo = remember(item.photoPath) { item.photoPath?.let { File(it) }?.takeIf { it.exists() } }
+                val photo = rememberPhoto(item.photoPath)
                 if (item.card.imageBase != null) {
                     CardArt(imageBase = item.card.imageBase, modifier = Modifier.matchParentSize())
                 } else {
@@ -922,7 +915,7 @@ private fun SlotSheet(
                 Column(Modifier.weight(1f)) {
                     Text(item.card.name, style = MaterialTheme.typography.titleLarge)
                     Text(
-                        listOf(item.card.setName, item.card.numberLabel).filter { it.isNotBlank() }.joinToString(" · "),
+                        item.card.setLabel,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -978,15 +971,8 @@ private fun CardPickerSheet(
     var query by remember { mutableStateOf("") }
     var groupFilter by remember { mutableStateOf<String?>(null) }
     val shown = remember(items, query, groupFilter) {
-        val q = query.trim().lowercase()
         items
-            .filter { groupFilter == null || it.groupId == groupFilter }
-            .filter {
-                q.isEmpty() ||
-                    it.card.name.lowercase().contains(q) ||
-                    it.card.setName.lowercase().contains(q) ||
-                    it.card.localId.lowercase().contains(q)
-            }
+            .filter { (groupFilter == null || it.groupId == groupFilter) && it.matches(query) }
             .sortedByDescending { it.addedAt }
     }
 
@@ -1004,24 +990,7 @@ private fun CardPickerSheet(
         ) {
             Text(title, style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = RoundedCornerShape(18.dp),
-                placeholder = { Text("Sammlung durchsuchen") },
-                colors = glassFieldColors(),
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Suche leeren")
-                        }
-                    }
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            )
+            CollectionSearchField(query = query, onChange = { query = it })
             if (groups.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1061,7 +1030,7 @@ private fun CardPickerSheet(
 
 @Composable
 private fun PickerTile(item: CollectionItem, inBinder: Boolean, onClick: () -> Unit) {
-    val photo = remember(item.photoPath) { item.photoPath?.let { File(it) }?.takeIf { it.exists() } }
+    val photo = rememberPhoto(item.photoPath)
     Column(
         modifier = Modifier
             .glass(RoundedCornerShape(14.dp))

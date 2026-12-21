@@ -1,8 +1,11 @@
 package com.zeroxion.cardscanner.ui
 
 import android.Manifest
+import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -54,7 +57,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -81,7 +83,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -91,8 +92,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.doOnLayout
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zeroxion.cardscanner.MainViewModel
@@ -101,7 +104,6 @@ import com.zeroxion.cardscanner.data.CardBrief
 import com.zeroxion.cardscanner.data.CardGroup
 import com.zeroxion.cardscanner.data.CardInfo
 import com.zeroxion.cardscanner.data.ScanLangs
-import com.zeroxion.cardscanner.data.VARIANT_HOLO
 import com.zeroxion.cardscanner.data.VARIANT_NORMAL
 import com.zeroxion.cardscanner.scan.FrameCrop
 import com.zeroxion.cardscanner.scan.ParsedCard
@@ -134,8 +136,19 @@ private fun CameraPane(vm: MainViewModel, padding: PaddingValues) {
                 PackageManager.PERMISSION_GRANTED,
         )
     }
+    val activity = context as? Activity
+    var blocked by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        // Vielleicht wurde die Kamera gerade in den Einstellungen freigegeben.
+        granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        onPauseOrDispose { }
+    }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         granted = it
+        // Nach mehrmaligem Ablehnen fragt Android nicht mehr nach; dann helfen nur die Einstellungen.
+        blocked = !it && activity != null &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) vm.onImage(uri)
@@ -228,10 +241,19 @@ private fun CameraPane(vm: MainViewModel, padding: PaddingValues) {
                 )
                 Spacer(Modifier.height(16.dp))
                 Button(
-                    onClick = { permission.launch(Manifest.permission.CAMERA) },
+                    onClick = {
+                        if (blocked) {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null),
+                                ),
+                            )
+                        } else permission.launch(Manifest.permission.CAMERA)
+                    },
                     shape = RoundedCornerShape(50),
                 ) {
-                    Text("Kamera erlauben")
+                    Text(if (blocked) "Einstellungen öffnen" else "Kamera erlauben")
                 }
             }
         }
@@ -710,32 +732,7 @@ private fun ResultPane(vm: MainViewModel, state: ScanState.Result, padding: Padd
                 }
                 if (selected.hasNormal && selected.hasHolo) {
                     item {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                "Variante",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            FilterChip(
-                                selected = variant == VARIANT_NORMAL,
-                                onClick = { variant = VARIANT_NORMAL },
-                                label = { Text("Normal") },
-                                shape = RoundedCornerShape(50),
-                                colors = glassChipColors(),
-                                border = glassChipBorder(variant == VARIANT_NORMAL),
-                            )
-                            FilterChip(
-                                selected = variant == VARIANT_HOLO,
-                                onClick = { variant = VARIANT_HOLO },
-                                label = { Text("Holo / Reverse") },
-                                shape = RoundedCornerShape(50),
-                                colors = glassChipColors(),
-                                border = glassChipBorder(variant == VARIANT_HOLO),
-                            )
-                        }
+                        VariantPicker(selected = variant, onSelect = { variant = it })
                     }
                 }
             }
