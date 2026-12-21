@@ -26,15 +26,12 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,9 +40,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,7 +55,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,7 +62,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zeroxion.cardscanner.MainViewModel
 import com.zeroxion.cardscanner.RefreshState
 import com.zeroxion.cardscanner.data.CollectionItem
-import java.io.File
 
 private const val SORT_NEW = 0
 private const val SORT_VALUE = 1
@@ -98,13 +91,9 @@ fun CollectionScreen(
     val inGroup = remember(items, activeGroup) {
         if (activeGroup == null) items else items.filter { it.groupId == activeGroup.id }
     }
+    val groupSizes = remember(items) { items.groupingBy { it.groupId }.eachCount() }
     val shown = remember(inGroup, query, sort) {
-        val q = query.trim().lowercase()
-        val filtered = if (q.isEmpty()) inGroup else inGroup.filter {
-            it.card.name.lowercase().contains(q) ||
-                it.card.setName.lowercase().contains(q) ||
-                it.card.localId.lowercase().contains(q)
-        }
+        val filtered = inGroup.filter { it.matches(query) }
         when (sort) {
             SORT_VALUE -> filtered.sortedByDescending { it.totalPrice }
             SORT_NAME -> filtered.sortedBy { it.card.name.lowercase() }
@@ -144,7 +133,7 @@ fun CollectionScreen(
                             modifier = Modifier.weight(1.25f),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            SearchField(query = query, onChange = { query = it })
+                            CollectionSearchField(query = query, onChange = { query = it })
                             SortRow(sort = sort, onSort = { sort = it })
                         }
                     }
@@ -158,7 +147,7 @@ fun CollectionScreen(
                             onTheme = { pickingTheme = true },
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        SearchField(query = query, onChange = { query = it })
+                        CollectionSearchField(query = query, onChange = { query = it })
                         SortRow(sort = sort, onSort = { sort = it })
                     }
                 }
@@ -175,7 +164,7 @@ fun CollectionScreen(
                     SetChip("Alle · ${items.size}", selected = activeGroup == null, onClick = { groupFilter = null })
                 }
                 rowItems(groups, key = { it.id }) { group ->
-                    val count = items.count { it.groupId == group.id }
+                    val count = groupSizes[group.id] ?: 0
                     SetChip(
                         "${group.name} · $count",
                         selected = activeGroup?.id == group.id,
@@ -284,28 +273,6 @@ fun CollectionScreen(
 }
 
 @Composable
-private fun SearchField(query: String, onChange: (String) -> Unit) {
-    OutlinedTextField(
-        value = query,
-        onValueChange = onChange,
-        modifier = Modifier.fillMaxWidth(),
-        singleLine = true,
-        shape = RoundedCornerShape(18.dp),
-        placeholder = { Text("Sammlung durchsuchen") },
-        colors = glassFieldColors(),
-        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-        trailingIcon = {
-            if (query.isNotEmpty()) {
-                IconButton(onClick = { onChange("") }) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Suche leeren")
-                }
-            }
-        },
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-    )
-}
-
-@Composable
 private fun SortRow(sort: Int, onSort: (Int) -> Unit) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -353,10 +320,10 @@ private fun ValueHero(
     onTheme: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val total = items.sumOf { it.totalPrice }
-    val count = items.sumOf { it.quantity }
-    val lastRefresh = items.maxOfOrNull { it.refreshedAt } ?: 0L
-    val priced = items.count { it.unitPrice != null }
+    val total = remember(items) { items.sumOf { it.totalPrice } }
+    val count = remember(items) { items.sumOf { it.quantity } }
+    val lastRefresh = remember(items) { items.maxOfOrNull { it.refreshedAt } ?: 0L }
+    val priced = remember(items) { items.count { it.unitPrice != null } }
     val stand = formatMillisDay(lastRefresh)
 
     Row(
@@ -493,7 +460,7 @@ private fun EmptyState(onScan: () -> Unit) {
 
 @Composable
 private fun CardTile(item: CollectionItem, onClick: () -> Unit) {
-    val photo = item.photoPath?.let { File(it) }?.takeIf { it.exists() }
+    val photo = rememberPhoto(item.photoPath)
     Column(
         modifier = Modifier
             .glass(RoundedCornerShape(22.dp))
@@ -536,7 +503,7 @@ private fun CardTile(item: CollectionItem, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                listOf(item.card.setName, item.card.numberLabel).filter { it.isNotBlank() }.joinToString(" · "),
+                item.card.setLabel,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
