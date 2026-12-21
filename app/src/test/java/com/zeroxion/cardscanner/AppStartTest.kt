@@ -3,6 +3,7 @@ package com.zeroxion.cardscanner
 import com.zeroxion.cardscanner.ui.TypeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -13,6 +14,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AppStartTest {
+    @get:Rule
+    val pausedFrames = PausedFrames()
 
     @Test
     fun typeThemesLoad() {

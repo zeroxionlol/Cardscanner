@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Looper
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -19,6 +20,9 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class DataLostTest {
+    @get:Rule
+    val pausedFrames = PausedFrames()
+
     private val app: Application = RuntimeEnvironment.getApplication()
     private val file = File(app.filesDir, "collection.json")
 
