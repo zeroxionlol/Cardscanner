@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -482,6 +483,7 @@ fun BinderScreen(
     val byUid = remember(items) { items.associateBy { it.uid } }
     val scope = rememberCoroutineScope()
     val pager = rememberPagerState { binder.pageCount }
+    val animated = LocalTypeTheme.current.animated
 
     var menuOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
@@ -499,7 +501,7 @@ fun BinderScreen(
 
     LaunchedEffect(binder.pageCount) {
         if (scrollToLast) {
-            pager.animateScrollToPage(binder.pageCount - 1)
+            pager.goToPage(binder.pageCount - 1, animated)
             scrollToLast = false
         }
     }
@@ -660,10 +662,10 @@ fun BinderScreen(
         ) {
             val current = pager.currentPage
             val last = binder.pageCount - 1
-            IconButton(onClick = { scope.launch { pager.animateScrollToPage(0) } }, enabled = current > 0) {
+            IconButton(onClick = { scope.launch { pager.goToPage(0, animated) } }, enabled = current > 0) {
                 Icon(Icons.Rounded.FirstPage, contentDescription = "Erste Seite")
             }
-            IconButton(onClick = { scope.launch { pager.animateScrollToPage(current - 1) } }, enabled = current > 0) {
+            IconButton(onClick = { scope.launch { pager.goToPage(current - 1, animated) } }, enabled = current > 0) {
                 Icon(Icons.Rounded.ChevronLeft, contentDescription = "Vorige Seite")
             }
             Text(
@@ -672,10 +674,10 @@ fun BinderScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = { scope.launch { pager.animateScrollToPage(current + 1) } }, enabled = current < last) {
+            IconButton(onClick = { scope.launch { pager.goToPage(current + 1, animated) } }, enabled = current < last) {
                 Icon(Icons.Rounded.ChevronRight, contentDescription = "Nächste Seite")
             }
-            IconButton(onClick = { scope.launch { pager.animateScrollToPage(last) } }, enabled = current < last) {
+            IconButton(onClick = { scope.launch { pager.goToPage(last, animated) } }, enabled = current < last) {
                 Icon(Icons.AutoMirrored.Rounded.LastPage, contentDescription = "Letzte Seite")
             }
             IconButton(onClick = {
@@ -1104,4 +1106,9 @@ private fun PickerTile(item: CollectionItem, inBinder: Boolean, onClick: () -> U
             modifier = Modifier.padding(start = 2.dp),
         )
     }
+}
+
+/** Blättert zur Seite – gleitend oder, in ruhigen Farbwelten, direkt. */
+private suspend fun PagerState.goToPage(page: Int, animated: Boolean) {
+    if (animated) animateScrollToPage(page) else scrollToPage(page)
 }

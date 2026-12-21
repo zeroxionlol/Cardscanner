@@ -73,10 +73,9 @@ fun GlassNavBar(
 
 @Composable
 private fun NavPill(entry: NavEntry, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val content by animateColorAsState(
-        if (selected) Ink else Color.White.copy(alpha = 0.72f),
-        label = "navContent",
-    )
+    val target = if (selected) Ink else Color.White.copy(alpha = 0.72f)
+    val animated by animateColorAsState(target, label = "navContent")
+    val content = if (LocalTypeTheme.current.animated) animated else target
     val shape = RoundedCornerShape(24.dp)
     Column(
         modifier = modifier
