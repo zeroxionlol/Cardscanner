@@ -28,7 +28,6 @@ class AppStartTest {
 
     @Test
     fun mainActivityStarts() {
-        println("DIAG TEST appstart")
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         assertFalse("App hat sich sofort wieder geschlossen", controller.get().isFinishing)
         controller.pause().stop().destroy()
