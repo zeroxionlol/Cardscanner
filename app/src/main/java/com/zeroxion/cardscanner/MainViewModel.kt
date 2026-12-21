@@ -24,6 +24,7 @@ import com.zeroxion.cardscanner.data.LoadResult
 import com.zeroxion.cardscanner.data.PullRates
 import com.zeroxion.cardscanner.data.ScanLangs
 import com.zeroxion.cardscanner.data.TcgDexApi
+import com.zeroxion.cardscanner.scan.ArtComparer
 import com.zeroxion.cardscanner.scan.CardMatcher
 import com.zeroxion.cardscanner.scan.CardTextParser
 import com.zeroxion.cardscanner.scan.FrameCrop
@@ -332,9 +333,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             _scan.value = ScanState.Working(photo, "Text wird gelesen …")
+            var art: ArtComparer? = null
             val parsed = try {
                 val text = TextReader.read(photo, ScanLangs.byCode(_lang.value).script)
-                CardTextParser.parse(text.lines, text.bottomLines)
+                art = text.art
+                withContext(Dispatchers.Default) { CardTextParser.parse(text.lines, text.bottomLines) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 ParsedCard(emptyList(), null, null)
             }
@@ -345,10 +350,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (parsed.isEmpty) emptyList()
                 else withContext(Dispatchers.IO) {
                     var hits = emptyList<CardInfo>()
+                    var failure: Exception? = null
                     for (apiLang in scanLang.apiLangs) {
-                        hits = CardMatcher.find(parsed, apiLang)
+                        // Fällt eine Datenbank aus, kann die nächste die Karte trotzdem kennen.
+                        try {
+                            hits = CardMatcher.find(parsed, apiLang, art)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            failure = e
+                        }
                         if (hits.isNotEmpty()) break
                     }
+                    if (hits.isEmpty()) failure?.let { throw it }
                     hits
                 }
             }

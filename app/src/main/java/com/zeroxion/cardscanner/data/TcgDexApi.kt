@@ -243,6 +243,27 @@ object TcgDexApi {
         return parseBriefs(JSONArray(body)).filter { isPrinted(it.id) }
     }
 
+    /** Wie [searchByName], aber nur Karten mit genau [hp] Kraftpunkten. */
+    fun searchByNameAndHp(lang: String, name: String, hp: Int): List<CardBrief> {
+        val body = httpGet("$BASE/$lang/cards?name=${enc(name)}&hp=eq:$hp") ?: return emptyList()
+        return parseBriefs(JSONArray(body)).filter { isPrinted(it.id) }
+    }
+
+    /** Kleines Kartenbild als Datei-Inhalt, oder null. Ein Versuch mit kurzer Wartezeit: das Bild ist nur eine Hilfe. */
+    fun smallImage(url: String): ByteArray? = try {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 4_000
+            conn.readTimeout = 4_000
+            conn.setRequestProperty("User-Agent", "Cardscanner-Android")
+            if (conn.responseCode in 200..299) conn.inputStream.use { it.readBytes() } else null
+        } finally {
+            conn.disconnect()
+        }
+    } catch (e: java.io.IOException) {
+        null
+    }
+
     /** Preise einer Variante im Cardmarket-Format ("trend", "avg1" … mit [suffix] "-holo" für Holo/Reverse). */
     internal fun parsePrices(cm: JSONObject, suffix: String): Prices? {
         val p = Prices(

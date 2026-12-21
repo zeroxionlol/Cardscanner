@@ -44,4 +44,67 @@ object HoloFilter {
         }
         for (i in pixels.indices) pixels[i] = table[pixels[i]]
     }
+
+    /**
+     * Zweiter Anlauf für Stellen, an denen [apply] nicht reicht: gleicht Glanzflecken und Verläufe aus,
+     * indem jeder Bildpunkt nur mit seiner Umgebung ([radius] Bildpunkte) verglichen wird.
+     *
+     * Mit [lightText] wird helle Schrift auf buntem Grund gesucht (Full-Art-Karten). Dort hilft der
+     * hellste Kanal nicht, denn auch kräftiges Rot oder Gelb ist darin ganz hell; im dunkelsten Kanal
+     * bleibt nur Weiß hell. Das Ergebnis ist immer dunkle Schrift auf hellem Grund.
+     */
+    fun applyLocal(pixels: IntArray, width: Int, radius: Int, lightText: Boolean) {
+        if (width <= 0 || pixels.size < width) return
+        val height = pixels.size / width
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val r = (p shr 16) and 0xFF
+            val g = (p shr 8) and 0xFF
+            val b = p and 0xFF
+            pixels[i] = if (lightText) 255 - minOf(r, g, b) else maxOf(r, g, b)
+        }
+
+        // Gleitende Summen: je Spalte über 2 * radius + 1 Zeilen, daraus je Zeile über ebenso viele Spalten.
+        val reach = radius.coerceAtLeast(1)
+        val source = pixels.copyOf()
+        val sums = IntArray(width)
+        val squares = IntArray(width)
+        fun addRow(y: Int, sign: Int) {
+            val row = y * width
+            for (x in 0 until width) {
+                val v = source[row + x]
+                sums[x] += sign * v
+                squares[x] += sign * v * v
+            }
+        }
+        for (y in 0 until minOf(reach, height)) addRow(y, 1)
+        for (y in 0 until height) {
+            if (y + reach < height) addRow(y + reach, 1)
+            if (y - reach - 1 >= 0) addRow(y - reach - 1, -1)
+            val rows = minOf(height - 1, y + reach) - maxOf(0, y - reach) + 1
+            var sum = 0L
+            var square = 0L
+            for (x in 0 until minOf(reach, width)) {
+                sum += sums[x]
+                square += squares[x]
+            }
+            for (x in 0 until width) {
+                if (x + reach < width) {
+                    sum += sums[x + reach]
+                    square += squares[x + reach]
+                }
+                if (x - reach - 1 >= 0) {
+                    sum -= sums[x - reach - 1]
+                    square -= squares[x - reach - 1]
+                }
+                val count = rows * (minOf(width - 1, x + reach) - maxOf(0, x - reach) + 1)
+                val mean = sum.toFloat() / count
+                val deviation = Math.sqrt((square.toDouble() / count - mean.toDouble() * mean).coerceAtLeast(0.0))
+                // Der feste Anteil verhindert, dass auf glatten Flächen das Rauschen verstärkt wird.
+                val gain = 70f / (deviation.toFloat() + 12f)
+                val v = (170f + (source[y * width + x] - mean) * gain).toInt().coerceIn(0, 255)
+                pixels[y * width + x] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+            }
+        }
+    }
 }

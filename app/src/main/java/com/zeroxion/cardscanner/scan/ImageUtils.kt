@@ -88,14 +88,27 @@ object ImageUtils {
         // 5) Als JPEG in den App-Speicher schreiben.
         if (!targetDir.exists() && !targetDir.mkdirs()) throw IOException("Speicherordner fehlt")
         val file = File(targetDir, "${UUID.randomUUID()}.jpg")
-        FileOutputStream(file).use { out ->
-            if (!result.compress(Bitmap.CompressFormat.JPEG, 90, out)) {
-                throw IOException("Bild konnte nicht gespeichert werden")
-            }
+        try {
+            writeJpeg(result, file)
+        } finally {
+            if (result !== decoded) decoded.recycle()
+            result.recycle()
         }
-        if (result !== decoded) decoded.recycle()
-        result.recycle()
         return file
+    }
+
+    private fun writeJpeg(bitmap: Bitmap, file: File) {
+        try {
+            FileOutputStream(file).use { out ->
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) {
+                    throw IOException("Bild konnte nicht gespeichert werden")
+                }
+            }
+        } catch (e: IOException) {
+            // Keine halben Dateien liegen lassen.
+            file.delete()
+            throw e
+        }
     }
 
     /** Drehung im Uhrzeigersinn, die das Foto aufrichtet (fehlt die Angabe: 0). */
