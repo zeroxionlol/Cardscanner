@@ -111,4 +111,7 @@ dependencies {
     testImplementation("org.json:json:20240303")
     // Android-Klassen (Bilder, Dateien) im Test ausführbar machen
     testImplementation("org.robolectric:robolectric:4.14.1")
+    // Oberfläche im Test bedienen; hält dabei auch die endlosen Animationen an
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
 }

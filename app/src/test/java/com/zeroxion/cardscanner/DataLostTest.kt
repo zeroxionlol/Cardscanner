@@ -2,6 +2,20 @@ package com.zeroxion.cardscanner
 
 import android.app.Application
 import android.os.Looper
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.zeroxion.cardscanner.data.CardInfo
+import com.zeroxion.cardscanner.data.CollectionItem
+import com.zeroxion.cardscanner.data.CollectionStore
+import com.zeroxion.cardscanner.data.VARIANT_NORMAL
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -11,40 +25,44 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowDialog
 import java.io.File
-import java.time.Duration
 
 /** Unlesbare Daten ohne Sicherung: Der Nutzer erfährt es, und zwar so lange, bis er es bestätigt. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class DataLostTest {
     @get:Rule
-    val pausedFrames = PausedFrames()
+    val compose = createEmptyComposeRule()
 
     private val app: Application = RuntimeEnvironment.getApplication()
     private val file = File(app.filesDir, "collection.json")
-
-    /** Lässt Hauptthread und Hintergrundarbeit laufen, bis [condition] gilt. */
-    private fun waitUntil(what: String, condition: () -> Boolean) {
-        repeat(500) {
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
-            if (condition()) return
-            Thread.sleep(10)
-        }
-        throw AssertionError("Nicht eingetreten: $what")
-    }
+    private val title = "Gespeicherte Daten nicht lesbar"
 
     private fun setAsideFiles() =
         app.filesDir.listFiles().orEmpty().filter { it.name.startsWith("collection.json.defekt-") }
+
+    /**
+     * Startet die App mit der Sammlung dieses Tests. Android merkt sich für ViewModels die erste
+     * Application im Prozess; ohne eigenes ViewModel läse die App die Dateien eines früheren Tests.
+     */
+    private fun startApp(): ActivityController<MainActivity> {
+        val controller = Robolectric.buildActivity(MainActivity::class.java)
+        val factory = viewModelFactory { initializer { MainViewModel(app) } }
+        ViewModelProvider(controller.get(), factory)[MainViewModel::class.java]
+        return controller.setup()
+    }
 
     @Test
     fun warningStaysUntilConfirmed() {
         file.writeText("kaputt")
         val first = MainViewModel(app)
-        waitUntil("Warnung nach dem Laden") { first.dataLost.value }
-        assertTrue(setAsideFiles().single().readText() == "kaputt")
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            first.dataLost.value
+        }
+        assertEquals("kaputt", setAsideFiles().single().readText())
 
         // Neustart ohne Bestätigung: Die defekte Datei liegt schon beiseite, die Warnung bleibt trotzdem.
         val second = MainViewModel(app)
@@ -53,26 +71,37 @@ class DataLostTest {
         assertFalse(second.dataLost.value)
 
         assertFalse(MainViewModel(app).dataLost.value)
-        assertTrue("Bestätigen darf die defekte Datei nicht löschen", setAsideFiles().size == 1)
+        assertEquals("Bestätigen darf die defekte Datei nicht löschen", 1, setAsideFiles().size)
     }
 
     @Test
-    fun dialogIsShownOnStart() {
+    fun dialogIsShownOnStartUntilConfirmed() {
         file.writeText("kaputt")
-        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
-        waitUntil("Dialog sichtbar") { ShadowDialog.getLatestDialog()?.isShowing == true }
+        val controller = startApp()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(title).assertIsDisplayed()
+
+        compose.onNodeWithText("Verstanden").performClick()
+        compose.onNodeWithText(title).assertDoesNotExist()
         controller.pause().stop().destroy()
     }
 
     @Test
     fun noDialogWithoutDamage() {
-        file.writeText("[]")
-        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
-        repeat(20) {
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
-            Thread.sleep(10)
+        val card = CardInfo(
+            id = "sv03-125", lang = "de", name = "Glurak-ex", localId = "125", setId = "sv03",
+            setName = "Obsidian Flammen", officialCount = 197, rarity = null, imageBase = null,
+            normal = null, holo = null, priceUpdated = null, idProduct = null,
+        )
+        runBlocking { CollectionStore(app).add(CollectionItem("a", card, null, VARIANT_NORMAL, 1, 1L, 1L)) }
+
+        val controller = startApp()
+        val vm = ViewModelProvider(controller.get())[MainViewModel::class.java]
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            vm.items.value.isNotEmpty()
         }
-        assertTrue(ShadowDialog.getShownDialogs().isEmpty())
+        compose.onNodeWithText(title).assertDoesNotExist()
         controller.pause().stop().destroy()
     }
 }

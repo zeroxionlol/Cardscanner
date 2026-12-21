@@ -1,5 +1,6 @@
 package com.zeroxion.cardscanner
 
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import com.zeroxion.cardscanner.ui.TypeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,8 +15,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AppStartTest {
+    /** Hält die endlosen Animationen an; sie liefen im Test sonst, bis der Speicher voll ist. */
     @get:Rule
-    val pausedFrames = PausedFrames()
+    val compose = createEmptyComposeRule()
 
     @Test
     fun typeThemesLoad() {
