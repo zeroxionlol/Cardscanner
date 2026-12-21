@@ -72,7 +72,22 @@ object TextReader {
                 if (parsed.hasSetNumber && parsed.otherNumbers.isEmpty()) break
                 bottom = bottom + readBand(recognizer, card, band, factor, filter)
             }
-            CardText(lines, bottom, runCatching { card.artComparer() }.getOrNull())
+            var art = card
+            // Immer noch keine Nummer: vielleicht war das gefundene Viereck gar nicht die Karte. Dann
+            // zählt das ganze Foto, sofern dort eine Nummer steht.
+            if (card.detected && CardTextParser.parse(lines, bottom).localId == null) {
+                val whole = CardView(bitmap, CardQuad.ofImage(bitmap.width, bitmap.height), detected = false)
+                val wholeLines = readWhole(recognizer, whole)
+                val wholeBand = TextLayout.bottomBand(wholeLines, whole.width, whole.height)
+                val wholeBottom =
+                    readBand(recognizer, whole, wholeBand, TextLayout.zoom(wholeLines, whole.width, wholeBand.height), Filter.NONE)
+                if (CardTextParser.parse(wholeLines, wholeBottom).localId != null) {
+                    lines = wholeLines
+                    bottom = wholeBottom
+                    art = whole
+                }
+            }
+            CardText(lines, bottom, runCatching { art.artComparer() }.getOrNull())
         } finally {
             recognizer.close()
             bitmap.recycle()

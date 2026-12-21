@@ -76,7 +76,7 @@ object CardDetector {
         val horizontals = strongestLines(g.y, width, height, limitY, transposed = true)
         // In unruhigen Bildern liegt fast überall zufällig eine Kante; dort muss ein Viereck klar darüber liegen.
         val chance = maxOf(chanceSupport(g.x, limitX), chanceSupport(g.y, limitY))
-        val minMean = maxOf(0.65f, chance + 0.3f)
+        val minMean = maxOf(0.65f, minOf(chance + 0.2f, 0.92f))
         val imageArea = width.toFloat() * height
 
         var best: CardQuad? = null
@@ -162,7 +162,7 @@ object CardDetector {
     /** Welchen Anteil eine beliebige Linie bei [support] allein durch Zufall erreichen würde. */
     private fun chanceSupport(gradient: IntArray, limit: Int): Float {
         val empty = 1.0 - gradient.count { it >= limit }.toDouble() / gradient.size
-        return (1.0 - Math.pow(empty, 5.0)).toFloat()
+        return (1.0 - Math.pow(empty, 3.0)).toFloat()
     }
 
     /**
@@ -271,7 +271,7 @@ object CardDetector {
             val t = 0.07f + 0.86f * s / (SAMPLES - 1)
             val x = Math.round(from.x + (to.x - from.x) * t)
             val y = Math.round(from.y + (to.y - from.y) * t)
-            for (d in -2..2) {
+            for (d in -1..1) {
                 val px = if (sideways) x + d else x
                 val py = if (sideways) y else y + d
                 if (px in 0 until width && py in 0 until height && gradient[py * width + px] >= limit) {
