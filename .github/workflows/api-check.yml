@@ -28,4 +28,4 @@ jobs:
           LIVE_API: "1"
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testDebugUnitTest --tests "*LiveApiTest*"
+          ./gradlew --no-daemon testDebugUnitTest --tests "*LiveApiTest*" --tests "*CardViewTest*"

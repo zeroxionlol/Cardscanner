@@ -8,6 +8,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /** Sucht zu einem gelesenen Kartentext die passenden Karten in der Datenbank. */
@@ -18,6 +20,10 @@ object CardMatcher {
     /** Ab dieser Wertung gilt eine Karte als sicher erkannt; die Namenssuche entfällt dann. */
     private const val CERTAIN = 95
 
+    /** So viele Karten werden höchstens anhand ihres Bildes verglichen (je rund 20 KB). */
+    private const val MAX_IMAGES = 40
+    private const val IMAGE_TIME_NANOS = 6_000_000_000L
+
     /**
      * Sammlungen mit Nachdrucken alter Karten samt Jubiläums-Stempel. Auf ihnen steht die Nummer
      * des Originals ("114/264"), in der Datenbank sind sie aber eigene Karten mit eigenem Preis.
@@ -27,10 +33,30 @@ object CardMatcher {
     private fun nameBonus(candidate: String, names: List<String>): Int =
         names.maxOfOrNull { (CardTextParser.similarity(candidate, it) * 20).toInt() } ?: 0
 
+    /**
+     * Wertung für Nummer + Setgröße. Eine verlesene Ziffer führt zu einer fremden Karte; passt der
+     * Name gar nicht, soll sie deshalb nicht vor der richtigen landen. Englische Ersatztreffer
+     * heißen anders als aufgedruckt, dort sagt der Name nichts aus.
+     */
+    private fun numberScore(candidate: String, names: List<String>, comparable: Boolean): Int {
+        val bonus = nameBonus(candidate, names)
+        return when {
+            names.isEmpty() || (!comparable && bonus < 12) -> 82
+            bonus < 8 -> 72 + bonus / 2
+            else -> 78 + bonus
+        }
+    }
+
+    /** Fremde Motive erreichen selten mehr als 0,4, dasselbe Motiv auch mit Glanz meist über 0,7. */
+    private fun artBonus(similarity: Float): Int = ((similarity - 0.3f) * 50f).toInt().coerceIn(0, 30)
+
     private fun setIdOf(cardId: String): String = cardId.substringBeforeLast('-')
 
-    /** Beste Treffer zuerst, höchstens acht (plus gestempelte Nachdrucke direkt hinter ihrem Original). */
-    suspend fun find(parsed: ParsedCard, lang: String): List<CardInfo> = coroutineScope {
+    /** Beste Treffer zuerst, höchstens acht (plus gestempelte Nachdrucke direkt hinter ihrem Original).
+     *
+     * @param art vergleicht das fotografierte Motiv mit Datenbankbildern; entscheidet, wenn der Text nicht reicht
+     */
+    suspend fun find(parsed: ParsedCard, lang: String, art: ArtComparer? = null): List<CardInfo> = coroutineScope {
         val scored = LinkedHashMap<String, Scored>()
         fun offer(brief: CardBrief, score: Int, foundIn: String = lang) {
             val old = scored[brief.id]
@@ -75,27 +101,41 @@ object CardMatcher {
         }
 
         // 2) Nummer + Setgröße ("136/189") grenzen das Set meist eindeutig ein.
-        if (localId != null && setTotal != null) {
+        suspend fun offerNumbered(number: CardNumber, penalty: Int) {
+            val wantedTotal = number.setTotal ?: return
             val sets = withContext(Dispatchers.IO) {
                 val digital = TcgDexApi.digitalSetIds()
                 // Asiatische Karten haben eigene Sets; westliche teilen sich die englische Set-Liste.
                 TcgDexApi.sets(if (asian) lang else "en")
-                    .filter { it.official == setTotal || it.total == setTotal }
+                    .filter { it.official == wantedTotal || it.total == wantedTotal }
                     .filterNot { it.id.lowercase() in digital }
                     .take(8)
             }
-            sets.map { set -> async(Dispatchers.IO) { numbered(set.id, localId) } }
+            sets.map { set -> async(Dispatchers.IO) { numbered(set.id, number.localId) } }
                 .awaitAll().flatten()
-                .forEach { (card, foundIn) -> offer(card, 80 + nameBonus(card.name, parsed.names), foundIn) }
+                .forEach { (card, foundIn) ->
+                    offer(card, numberScore(card.name, parsed.names, foundIn == lang) - penalty, foundIn)
+                }
+        }
+        if (localId != null) offerNumbered(CardNumber(localId, setTotal), penalty = 0)
+        // Passt die Karte nicht zum Namen, war vielleicht eine andere Lesart der Nummer die richtige.
+        if (scored.values.none { it.score >= 90 }) {
+            for (other in parsed.otherNumbers) offerNumbered(other, penalty = 3)
         }
 
         // 3) Pokédex-Nummer + Kartennummer: unabhängig von Sprache und Schrift des Namens.
         val dexId = parsed.dexId
-        if (localId != null && dexId != null && !asian && scored.values.none { it.score >= 80 }) {
+        if (localId != null && dexId != null && !asian && scored.values.none { it.score >= 78 }) {
             withContext(Dispatchers.IO) { runCatching { TcgDexApi.searchByDex("en", dexId, localId) }.getOrDefault(emptyList()) }
                 .filter { CardTextParser.sameLocalId(it.localId, localId) }
                 .asReversed()
                 .forEach { offer(it, 70 + nameBonus(it.name, parsed.names), "en") }
+        }
+
+        /** Karten, deren Set die gelesene Setgröße hat: dort ist eher die Nummer verlesen als das Set. */
+        val sameSizeSets: Set<String> = if (setTotal == null) emptySet() else withContext(Dispatchers.IO) {
+            runCatching { TcgDexApi.sets(if (asian) lang else "en") }.getOrDefault(emptyList())
+                .filter { it.official == setTotal }.map { it.id }.toSet()
         }
 
         // 4) Namenssuche, mit der Nummer gegengeprüft.
@@ -119,12 +159,67 @@ object CardMatcher {
                     val idMatch = localId != null && CardTextParser.sameLocalId(hit.localId, localId)
                     val base = when {
                         idMatch -> 60
+                        setIdOf(hit.id) in sameSizeSets -> 45
                         localId == null -> 30
                         else -> 5
                     }
                     offer(hit, base + nameBonus(hit.name, listOf(name)), foundIn)
                 }
                 break
+            }
+        }
+
+        // Name verlesen: mit seinen Hälften suchen und nur ähnlich geschriebene Namen gelten lassen.
+        if (scored.isEmpty()) {
+            for (name in parsed.names.take(2)) {
+                for (fragment in CardTextParser.fragments(name)) {
+                    withContext(Dispatchers.IO) { TcgDexApi.searchByName(lang, fragment) }
+                        .asReversed()
+                        .filter { CardTextParser.similarity(it.name, name) >= 0.6 }
+                        .forEach { hit ->
+                            val idMatch = localId != null && CardTextParser.sameLocalId(hit.localId, localId)
+                            val base = if (idMatch) 55 else if (setIdOf(hit.id) in sameSizeSets) 40 else 20
+                            offer(hit, base + nameBonus(hit.name, listOf(name)))
+                        }
+                }
+                if (scored.isNotEmpty()) break
+            }
+        }
+
+        // Ohne sichere Nummer bleiben oft Dutzende gleichnamige Karten: KP und Motiv entscheiden.
+        val top = scored.values.sortedByDescending { it.score }
+        val unsure = top.size > 1 && (top[0].score < 90 || top[1].score > top[0].score - 5)
+        if (unsure) {
+            val bonus = HashMap<String, Int>()
+            val hp = parsed.hp
+            val name = parsed.names.firstOrNull()
+            if (hp != null && name != null && top[0].score < 78) {
+                val term = CardTextParser.searchTerms(top[0].brief.name).firstOrNull() ?: name
+                withContext(Dispatchers.IO) {
+                    runCatching { TcgDexApi.searchByNameAndHp(top[0].lang, term, hp) }.getOrDefault(emptyList())
+                }.forEach { bonus[it.id] = 8 }
+            }
+            if (art != null) {
+                val deadline = System.nanoTime() + IMAGE_TIME_NANOS
+                val slots = Semaphore(8)
+                top.sortedByDescending { it.score + (bonus[it.brief.id] ?: 0) }
+                    .take(MAX_IMAGES)
+                    .map { candidate ->
+                        async(Dispatchers.IO) {
+                            slots.withPermit {
+                                val url = candidate.brief.imageUrl
+                                if (url == null || System.nanoTime() > deadline) null
+                                else TcgDexApi.smallImage(url)?.let { art.similarity(it) }
+                                    ?.let { candidate.brief.id to it }
+                            }
+                        }
+                    }
+                    .awaitAll().filterNotNull()
+                    .forEach { (id, similarity) -> bonus[id] = (bonus[id] ?: 0) + artBonus(similarity) }
+            }
+            for (candidate in top) {
+                val extra = bonus[candidate.brief.id] ?: continue
+                scored[candidate.brief.id] = Scored(candidate.brief, candidate.score + extra, candidate.lang)
             }
         }
 
@@ -168,7 +263,7 @@ object CardMatcher {
 
         val main = loaded.filterNot { it.first.id in reprintOf }
             .sortedByDescending { (card, score) ->
-                score + if (setTotal != null && card.officialCount == setTotal) 30 else 0
+                score + if (setTotal != null && card.officialCount == setTotal) 3 else 0
             }
             .map { it.first }
         val twins = loaded.filter { it.first.id in reprintOf }.map { it.first }

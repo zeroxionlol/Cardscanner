@@ -69,4 +69,16 @@ class TextLayoutTest {
         assertTrue(1890 in plain.top..plain.bottom)
         assertEquals(1f, TextLayout.zoom(emptyList(), 4000, 2000), 0.25f)
     }
+
+    @Test
+    fun orientationFromTheTextAngle() {
+        fun line(text: String, angle: Float) = OcrLine(text, 0, 20, angle = angle)
+        assertEquals(0, TextLayout.quarterTurns(emptyList()))
+        assertEquals(0, TextLayout.quarterTurns(listOf(line("Donnerschlag", 4f), line("KP", 90f))))
+        assertEquals(1, TextLayout.quarterTurns(listOf(line("Donnerschlag", 88f))))
+        assertEquals(2, TextLayout.quarterTurns(listOf(line("Donnerschlag", -178f), line("Pikachu", 179f))))
+        assertEquals(3, TextLayout.quarterTurns(listOf(line("Donnerschlag", -91f))))
+        // Keine klare Mehrheit: nichts drehen.
+        assertEquals(0, TextLayout.quarterTurns(listOf(line("Pikachu", 0f), line("Pikachu", 90f))))
+    }
 }

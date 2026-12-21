@@ -49,7 +49,7 @@ object ScanFrame {
         viewHeight: Float,
         imageWidth: Int,
         imageHeight: Int,
-        margin: Float = 0.03f,
+        margin: Float = 0.06f,
     ): CropFractions {
         if (viewWidth <= 0f || viewHeight <= 0f || imageWidth <= 0 || imageHeight <= 0) return CropFractions.FULL
         val scale = maxOf(viewWidth / imageWidth, viewHeight / imageHeight)

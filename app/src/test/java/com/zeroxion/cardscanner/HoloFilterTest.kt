@@ -57,4 +57,42 @@ class HoloFilterTest {
         HoloFilter.apply(flat)
         assertEquals(argb(120, 120, 120), flat[0])
     }
+
+    /** Weiße Schrift auf kräftigem Rot und Gelb: im hellsten Kanal unsichtbar, im dunkelsten deutlich. */
+    @Test
+    fun lightTextOnVividColours() {
+        val width = 120
+        val image = IntArray(width * 40) { i ->
+            val x = i % width
+            when {
+                x % 12 < 2 -> 0xFFFFFFFF.toInt()
+                x < 60 -> 0xFFFF2010.toInt()
+                else -> 0xFFFFE010.toInt()
+            }
+        }
+        HoloFilter.applyLocal(image, width, 10, lightText = true)
+        for (x in listOf(24, 36, 84, 96)) {
+            val text = image[20 * width + x] and 0xFF
+            val ground = image[20 * width + x + 6] and 0xFF
+            assertTrue("bei $x: Schrift $text, Grund $ground", ground - text > 90)
+        }
+    }
+
+    /** Ein Glanzfleck über der halben Zeile darf die Schrift auf keiner Seite verschlucken. */
+    @Test
+    fun glareIsLevelledOut() {
+        val width = 200
+        val image = IntArray(width * 40) { i ->
+            val x = i % width
+            val glare = x * 200 / width
+            val v = (if (x % 12 < 2) 20 else 60) + glare * 3 / 4
+            (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+        }
+        HoloFilter.applyLocal(image, width, 10, lightText = false)
+        for (x in listOf(24, 96, 180)) {
+            val text = image[20 * width + x] and 0xFF
+            val ground = image[20 * width + x + 6] and 0xFF
+            assertTrue("bei $x: Schrift $text, Grund $ground", ground - text > 60)
+        }
+    }
 }

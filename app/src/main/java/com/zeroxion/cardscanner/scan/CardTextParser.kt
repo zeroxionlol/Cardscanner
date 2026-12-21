@@ -1,22 +1,28 @@
 package com.zeroxion.cardscanner.scan
 
-/** Eine erkannte Textzeile mit ihrer Lage im Foto (Pixel). Fehlt die waagerechte Lage, sind beide Werte 0. */
+/** Eine erkannte Textzeile mit ihrer Lage im Foto (Pixel). Fehlt die waagerechte Lage, sind beide Werte 0. [angle]: Drehung im Uhrzeigersinn in Grad. */
 data class OcrLine(
     val text: String,
     val top: Int,
     val bottom: Int,
     val left: Int = 0,
     val right: Int = 0,
+    val angle: Float = 0f,
 ) {
     val height: Int get() = bottom - top
     val centerY: Int get() = (top + bottom) / 2
 }
+
+/** Eine gelesene Kartennummer mit Setgröße ("125/197"). */
+data class CardNumber(val localId: String, val setTotal: Int?)
 
 /**
  * Was sich aus dem Kartentext ablesen ließ.
  *
  * @param setCode aufgedrucktes Set-Kürzel neben der Nummer ("MEP", "SVI")
  * @param dexId Pokédex-Nummer aus der Zeile unter dem Bild ("Nr. 0103")
+ * @param hp Kraftpunkte oben rechts
+ * @param otherNumbers abweichende Lesarten der Kartennummer aus anderen Durchgängen
  */
 data class ParsedCard(
     val names: List<String>,
@@ -24,6 +30,8 @@ data class ParsedCard(
     val setTotal: Int?,
     val setCode: String? = null,
     val dexId: Int? = null,
+    val hp: Int? = null,
+    val otherNumbers: List<CardNumber> = emptyList(),
 ) {
     val isEmpty: Boolean get() = names.isEmpty() && localId == null
 
@@ -64,6 +72,8 @@ object CardTextParser {
     private val dexNumber = Regex("""(?i)(?<![A-Za-z])N[ro°º]\s*[.,:]?\s*([0-9O]{3,4})(?![0-9])""")
     private val hitPoints =
         Regex("""(?i)\b(?:KP|HP|PV|PS)\s*\d{2,3}\b|\b\d{2,3}\s*(?:KP|HP|PV|PS)\b""")
+    /** Nur die Zahl: "KP 120" oder "120 KP". */
+    private val hitPointValue = Regex("""(?i)\b(?:KP|HP|PV|PS)\s*(\d{2,3})(?!\d)|(?<!\d)(\d{2,3})\s*(?:KP|HP|PV|PS)\b""")
     private val stage =
         Regex("""(?i)\b(?:BASIS|BASIC|DE BASE|BASE|PHASE\s*\d|STAGE\s*\d|STUFE\s*\d|NIVEAU\s*\d)\b""")
     /** Entwicklungsstufen auf japanischen, koreanischen und chinesischen Karten. */
@@ -105,12 +115,17 @@ object CardTextParser {
         var total: Int? = null
         var setCode: String? = null
 
-        // 1) "136/189": Nummer und Setgröße.
-        for (source in numberSources) {
-            val hit = source.firstNotNullOfOrNull { fraction.find(it.text) } ?: continue
-            localId = fixDigits(hit.groupValues[1].uppercase())
-            total = hit.groupValues[2].filter { it.isDigit() }.toIntOrNull()
-            break
+        // 1) "136/189": Nummer und Setgröße. Lesen mehrere Durchgänge Verschiedenes, entscheidet die Mehrheit;
+        // bei Gleichstand die vergrößerte Lesung vor dem ganzen Foto.
+        val readings = numberSources.flatten().mapNotNull { line ->
+            fraction.find(line.text)?.let { hit ->
+                CardNumber(fixDigits(hit.groupValues[1].uppercase()), hit.groupValues[2].filter { it.isDigit() }.toIntOrNull())
+            }
+        }.groupBy { normalizeId(it.localId) to it.setTotal }.values.sortedByDescending { it.size }
+        val otherNumbers = readings.drop(1).map { it.first() }.take(2)
+        readings.firstOrNull()?.first()?.let {
+            localId = it.localId
+            total = it.setTotal
         }
         if (localId == null) {
             for (source in numberSources) {
@@ -180,7 +195,19 @@ object CardTextParser {
             .distinct()
             .take(3)
 
-        return ParsedCard(names, localId, total, setCode, dexId)
+        return ParsedCard(names, localId, total, setCode, dexId, readHitPoints(topZone), otherNumbers)
+    }
+
+    /** Kraftpunkte aus der Kopfzeile: immer ein Vielfaches von 10. */
+    private fun readHitPoints(topZone: List<OcrLine>): Int? {
+        val labelled = topZone.firstNotNullOfOrNull { hitPointValue.find(it.text) }
+            ?.let { hit -> hit.groupValues.drop(1).first { it.isNotEmpty() } }
+        // Das winzige "KP" wird oft getrennt oder gar nicht gelesen; die Zahl steht dann allein rechts oben.
+        val middle = topZone.maxOfOrNull { it.right }?.div(2) ?: 0
+        val value = labelled ?: topZone.firstOrNull { line ->
+            line.left > middle && line.text.trim().let { text -> text.length in 2..3 && text.all { it in '0'..'9' } }
+        }?.text?.trim()
+        return value?.toIntOrNull()?.takeIf { it in 30..400 && it % 10 == 0 }
     }
 
     /** Wörter, die wie ein Set-Kürzel aussehen, aber keins sind (KP-Angaben, Regelkästen …). */
@@ -246,6 +273,17 @@ object CardTextParser {
         val base = core.joinToString(" ")
         val longest = core.maxByOrNull { it.length } ?: ""
         return listOf(base, longest, name).filter { it.length >= minLetters(it) }.distinct()
+    }
+
+    /**
+     * Bruchstücke für die Suche nach einem verlesenen Namen. Die Datenbank findet nur, was wörtlich im
+     * Namen vorkommt; steckt in "Giurak" ein Lesefehler, ist aber wenigstens eine Hälfte fehlerfrei.
+     */
+    fun fragments(name: String): List<String> {
+        val word = name.split(' ', '-').filterNot { it.lowercase() in suffixes }.maxByOrNull { it.length } ?: ""
+        if (word.length < 6) return emptyList()
+        val half = word.length / 2
+        return listOf(word.take(half), word.takeLast(half))
     }
 
     /** Vergleicht Kartennummern unabhängig von führenden Nullen und Großschreibung ("004" = "4"). */
