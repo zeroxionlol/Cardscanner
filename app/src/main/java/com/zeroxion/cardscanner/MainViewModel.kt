@@ -16,6 +16,7 @@ import com.zeroxion.cardscanner.data.PullRate
 import com.zeroxion.cardscanner.ui.TypeTheme
 import com.zeroxion.cardscanner.data.CollectionItem
 import com.zeroxion.cardscanner.data.CollectionStore
+import com.zeroxion.cardscanner.data.LoadResult
 import com.zeroxion.cardscanner.data.PullRates
 import com.zeroxion.cardscanner.data.ScanLangs
 import com.zeroxion.cardscanner.data.TcgDexApi
@@ -26,16 +27,21 @@ import com.zeroxion.cardscanner.scan.ImageUtils
 import com.zeroxion.cardscanner.scan.ParsedCard
 import com.zeroxion.cardscanner.scan.ScanFrame
 import com.zeroxion.cardscanner.scan.TextReader
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 sealed interface ScanState {
@@ -69,6 +75,15 @@ data class RefreshState(
     val total: Int = 0,
 )
 
+/** Wie runCatching, reicht aber den Abbruch einer Coroutine weiter, statt ihn als Fehler zu melden. */
+private inline fun <T> attempt(block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Throwable) {
+    Result.failure(e)
+}
+
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val store = CollectionStore(app)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -97,8 +112,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Sprache der Karten, in der zuerst gesucht wird ("de" oder "en"). */
     val lang: StateFlow<String> = _lang
 
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    val messages: SharedFlow<String> = _messages
+    /** Wartet, bis die Oberfläche zuhört – sonst gingen Meldungen beim Start oder Drehen verloren. */
+    private val _messages = Channel<String>(Channel.BUFFERED)
+    val messages: Flow<String> = _messages.receiveAsFlow()
 
     /** Eigene Kategorien des Nutzers. */
     val groups: StateFlow<List<CardGroup>> = store.groups
@@ -107,9 +123,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Kategorie, in die neu gescannte Karten gelegt werden (bleibt für die nächsten Scans gewählt). */
     val scanGroupId: StateFlow<String?> = _scanGroupId
 
-    init {
-        viewModelScope.launch { store.load() }
+    private val _dataLost = MutableStateFlow(prefs.getBoolean("dataLost", false))
+    /**
+     * Gespeicherte Daten waren unlesbar, und es gab keine Sicherung. Gilt über Neustarts hinweg, bis der
+     * Nutzer es bestätigt: Beim nächsten Start sähe er sonst nur eine leere Sammlung ohne Erklärung.
+     */
+    val dataLost: StateFlow<Boolean> = _dataLost
+
+    fun confirmDataLost() = setDataLost(false)
+
+    private fun setDataLost(lost: Boolean) {
+        prefs.edit().putBoolean("dataLost", lost).apply()
+        _dataLost.value = lost
     }
+
+    init {
+        viewModelScope.launch {
+            when (store.load()) {
+                LoadResult.OK -> Unit
+                LoadResult.RESTORED ->
+                    notify("Gespeicherte Daten waren beschädigt. Die letzte Sicherung wurde geladen.")
+                LoadResult.LOST -> setDataLost(true)
+            }
+        }
+    }
+
+    /** Startet eine Änderung an der Sammlung und meldet es, wenn sie sich nicht speichern lässt. */
+    private fun save(change: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                change()
+            } catch (e: IOException) {
+                notifySaveFailed()
+            }
+        }
+    }
+
+    private fun notifySaveFailed() = notify("Speichern fehlgeschlagen. Ist der Speicher voll?")
 
     // ---------- Eigene Kategorien ----------
 
@@ -120,7 +170,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun createGroup(name: String, onCreated: (String) -> Unit = {}) {
         if (name.isBlank()) return
-        viewModelScope.launch {
+        save {
             val group = store.addGroup(name)
             onCreated(group.id)
         }
@@ -128,11 +178,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun renameGroup(id: String, name: String) {
         if (name.isBlank()) return
-        viewModelScope.launch { store.renameGroup(id, name) }
+        save { store.renameGroup(id, name) }
     }
 
     fun deleteGroup(id: String) {
-        viewModelScope.launch {
+        save {
             store.removeGroup(id)
             if (_scanGroupId.value == id) setScanGroup(null)
         }
@@ -140,7 +190,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Karte einer Kategorie zuordnen (null = keine). */
     fun setGroup(uid: String, groupId: String?) {
-        viewModelScope.launch { store.update(uid) { it.copy(groupId = groupId) } }
+        save { store.update(uid) { it.copy(groupId = groupId) } }
     }
 
     // ---------- Pullrate ----------
@@ -159,7 +209,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         _pullRates.value = _pullRates.value + (key to PullRateState.Loading)
         viewModelScope.launch {
-            val result = runCatching { withContext(Dispatchers.IO) { TcgDexApi.pullRate(card.setId, card.id) } }
+            val result = attempt { withContext(Dispatchers.IO) { TcgDexApi.pullRate(card.setId, card.id) } }
             _pullRates.value = if (result.isFailure) {
                 // Ohne Verbindung beim nächsten Öffnen erneut versuchen.
                 _pullRates.value - key
@@ -177,7 +227,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Coverfoto aus der Galerie in den App-Speicher kopieren (verkleinert). */
     private suspend fun importCover(uri: Uri): String? {
         val app = getApplication<Application>()
-        return runCatching {
+        return attempt {
             withContext(Dispatchers.IO) {
                 ImageUtils.importImage(File(app.filesDir, "covers"), maxDim = 1400) {
                     if (uri.scheme == "file") uri.path?.let { java.io.FileInputStream(it) }
@@ -192,7 +242,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun createBinder(name: String, layout: BinderLayout, cover: Uri?, onCreated: (String) -> Unit = {}) {
         if (name.isBlank()) return
-        viewModelScope.launch {
+        save {
             val coverPath = cover?.let { importCover(it) }
             val binder = store.addBinder(name, coverPath, layout)
             onCreated(binder.id)
@@ -201,7 +251,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Name, Aufteilung und Cover ändern. [cover]: neues Foto; [removeCover]: Cover entfernen. */
     fun editBinder(id: String, name: String, layout: BinderLayout, cover: Uri?, removeCover: Boolean) {
-        viewModelScope.launch {
+        save {
             if (name.isNotBlank()) store.renameBinder(id, name)
             store.setBinderLayout(id, layout)
             when {
@@ -212,27 +262,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteBinder(id: String) {
-        viewModelScope.launch { store.removeBinder(id) }
+        save { store.removeBinder(id) }
     }
 
     fun addBinderPage(id: String) {
-        viewModelScope.launch { store.addBinderPage(id) }
+        save { store.addBinderPage(id) }
     }
 
     fun removeBinderPage(id: String, page: Int) {
-        viewModelScope.launch { store.removeBinderPage(id, page) }
+        save { store.removeBinderPage(id, page) }
     }
 
     fun setBinderSlot(id: String, index: Int, uid: String?) {
-        viewModelScope.launch { store.setBinderSlot(id, index, uid) }
+        save { store.setBinderSlot(id, index, uid) }
     }
 
     fun swapBinderSlots(id: String, from: Int, to: Int) {
-        viewModelScope.launch { store.swapBinderSlots(id, from, to) }
+        save { store.swapBinderSlots(id, from, to) }
     }
 
     fun notify(text: String) {
-        _messages.tryEmit(text)
+        _messages.trySend(text)
     }
 
     fun setLang(code: String) {
@@ -313,6 +363,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _scan.value = state.copy(selected = card)
     }
 
+    /** Laufende Namenssuche oder das Laden eines Suchtreffers – immer nur für den aktuellen Scan. */
+    private var lookup: Job? = null
+
+    /** Scan abschließen: eine späte Suchantwort darf nicht im nächsten Scan landen. */
+    private fun closeScan() {
+        lookup?.cancel()
+        _scan.value = ScanState.Camera
+    }
+
     /** Manuelle Suche nach dem Kartennamen. */
     fun search(query: String, silent: Boolean = false) {
         val state = _scan.value as? ScanState.Result ?: return
@@ -320,8 +379,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (term.length < 2) return
         val langs = ScanLangs.byCode(_lang.value).searchLangs
         _scan.value = state.copy(searching = true)
-        viewModelScope.launch {
-            val result = runCatching {
+        lookup?.cancel()
+        lookup = viewModelScope.launch {
+            val result = attempt {
                 withContext(Dispatchers.IO) {
                     var hits = emptyList<CardBrief>()
                     search@ for (candidate in CardTextParser.searchTerms(term).ifEmpty { listOf(term) }) {
@@ -353,8 +413,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val state = _scan.value as? ScanState.Result ?: return
         val langs = ScanLangs.byCode(_lang.value).searchLangs
         _scan.value = state.copy(searching = true)
-        viewModelScope.launch {
-            val card = runCatching {
+        lookup?.cancel()
+        lookup = viewModelScope.launch {
+            val card = attempt {
                 withContext(Dispatchers.IO) { langs.firstNotNullOfOrNull { TcgDexApi.card(it, brief.id) } }
             }.getOrNull()
             val current = _scan.value as? ScanState.Result ?: return@launch
@@ -373,20 +434,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val card = state.selected ?: return
         val now = System.currentTimeMillis()
         val group = store.groups.value.firstOrNull { it.id == _scanGroupId.value }
+        val item = CollectionItem(
+            uid = UUID.randomUUID().toString(),
+            card = card,
+            photoPath = state.photo.absolutePath,
+            variant = variant,
+            quantity = 1,
+            addedAt = now,
+            refreshedAt = now,
+            groupId = group?.id,
+        )
+        // Sofort zurück zur Kamera: ein zweites Tippen würde die Karte sonst doppelt speichern.
+        closeScan()
         viewModelScope.launch {
-            store.add(
-                CollectionItem(
-                    uid = UUID.randomUUID().toString(),
-                    card = card,
-                    photoPath = state.photo.absolutePath,
-                    variant = variant,
-                    quantity = 1,
-                    addedAt = now,
-                    refreshedAt = now,
-                    groupId = group?.id,
-                ),
-            )
-            _scan.value = ScanState.Camera
+            try {
+                store.add(item)
+            } catch (e: IOException) {
+                if (_scan.value is ScanState.Camera) _scan.value = state.copy(searching = false)
+                notifySaveFailed()
+                return@launch
+            }
             notify(
                 if (group != null) "${card.name} wurde zu „${group.name}“ hinzugefügt."
                 else "${card.name} wurde zur Sammlung hinzugefügt.",
@@ -397,21 +464,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun discardScan() {
         val state = _scan.value
         if (state is ScanState.Result) runCatching { state.photo.delete() }
-        if (state !is ScanState.Working) _scan.value = ScanState.Camera
+        if (state !is ScanState.Working) closeScan()
     }
 
     // ---------- Sammlung ----------
 
-    fun setQuantity(uid: String, quantity: Int) {
-        viewModelScope.launch { store.update(uid) { it.copy(quantity = quantity.coerceIn(1, 999)) } }
+    /** Anzahl um [delta] ändern – ausgehend vom gespeicherten Stand, damit schnelles Tippen mitzählt. */
+    fun changeQuantity(uid: String, delta: Int) {
+        save { store.update(uid) { it.copy(quantity = (it.quantity + delta).coerceIn(1, 999)) } }
     }
 
     fun setVariant(uid: String, variant: String) {
-        viewModelScope.launch { store.update(uid) { it.copy(variant = variant) } }
+        save { store.update(uid) { it.copy(variant = variant) } }
     }
 
     fun delete(uid: String) {
-        viewModelScope.launch { store.remove(uid) }
+        save { store.remove(uid) }
     }
 
     private val priceGuideDir = File(app.cacheDir, "cardmarket")
@@ -435,7 +503,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun applyPriceGuide(cards: List<CardInfo>): List<CardInfo> {
         val wanted = cards.mapNotNull { it.idProduct?.takeIf { id -> id > 0 } }.toSet()
         if (wanted.isEmpty()) return cards
-        val guide = runCatching {
+        val guide = attempt {
             withContext(Dispatchers.IO) { CardmarketPriceGuide.load(priceGuideDir, wanted) }
         }.getOrNull() ?: return cards
         store.applyPrices(guide.entries, guide.updated, System.currentTimeMillis())
@@ -451,67 +519,78 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (_refresh.value.running) return
         val cards = store.items.value.map { it.card }.distinctBy { it.id to it.lang }
         if (cards.isEmpty()) return
-        viewModelScope.launch {
-            val total = cards.size
-            _refresh.value = RefreshState(running = true, done = 0, total = total)
-
-            var pending = cards
-            var guideTried = false
-            if (priceGuideIsFree()) {
-                guideTried = true
-                pending = applyPriceGuide(pending)
-                _refresh.value = RefreshState(running = true, done = total - pending.size, total = total)
+        _refresh.value = RefreshState(running = true, done = 0, total = cards.size)
+        save {
+            try {
+                refreshPrices(cards)
+            } finally {
+                _refresh.value = _refresh.value.copy(running = false)
             }
+        }
+    }
 
-            // Karten ohne Produktnummer oder ohne Eintrag in der Liste: einzeln über TCGdex.
-            val unreachable = ArrayList<CardInfo>()
-            var done = total - pending.size
-            for (chunk in pending.chunked(4)) {
-                val fresh = chunk.map { card ->
+    private suspend fun refreshPrices(cards: List<CardInfo>) {
+        val total = cards.size
+        var pending = cards
+        var guideTried = false
+        if (priceGuideIsFree()) {
+            guideTried = true
+            pending = applyPriceGuide(pending)
+            _refresh.value = RefreshState(running = true, done = total - pending.size, total = total)
+        }
+
+        // Karten ohne Produktnummer oder ohne Eintrag in der Liste: einzeln über TCGdex.
+        val unreachable = ArrayList<CardInfo>()
+        var done = total - pending.size
+        for (chunk in pending.chunked(4)) {
+            val fresh = coroutineScope {
+                chunk.map { card ->
                     async(Dispatchers.IO) { card to runCatching { TcgDexApi.card(card.lang, card.id) }.getOrNull() }
                 }.awaitAll()
-                val now = System.currentTimeMillis()
-                for ((card, result) in fresh) {
-                    if (result == null) unreachable += card else store.applyFresh(result, now)
-                }
-                done += chunk.size
-                _refresh.value = RefreshState(running = true, done = done, total = total)
             }
-
-            // TCGdex nicht erreichbar: dann die Preisliste auch unterwegs laden.
-            var failed = unreachable.size
-            if (failed > 0 && !guideTried) failed = applyPriceGuide(unreachable).size
-
-            _refresh.value = RefreshState(running = false, done = total, total = total)
-            notify(
-                when (failed) {
-                    0 -> "Preise aktualisiert."
-                    total -> "Aktualisierung fehlgeschlagen – keine Verbindung?"
-                    else -> "Preise aktualisiert, $failed Karte(n) nicht erreichbar."
-                },
-            )
+            unreachable += fresh.filter { it.second == null }.map { it.first }
+            // Gemeinsam speichern: jede Speicherung schreibt die ganze Sammlung.
+            store.applyFresh(fresh.mapNotNull { it.second }, System.currentTimeMillis())
+            done += chunk.size
+            _refresh.value = RefreshState(running = true, done = done, total = total)
         }
+
+        // TCGdex nicht erreichbar: dann die Preisliste auch unterwegs laden.
+        var failed = unreachable.size
+        if (failed > 0 && !guideTried) failed = applyPriceGuide(unreachable).size
+
+        _refresh.value = RefreshState(running = false, done = total, total = total)
+        notify(
+            when (failed) {
+                0 -> "Preise aktualisiert."
+                total -> "Aktualisierung fehlgeschlagen – keine Verbindung?"
+                else -> "Preise aktualisiert, $failed Karte(n) nicht erreichbar."
+            },
+        )
     }
 
     fun refreshOne(uid: String) {
         val item = store.items.value.firstOrNull { it.uid == uid } ?: return
         if (_refreshingOne.value != null) return
         _refreshingOne.value = uid
-        viewModelScope.launch {
-            val card = runCatching {
-                withContext(Dispatchers.IO) { TcgDexApi.card(item.card.lang, item.card.id) }
-            }.getOrNull()
-            val updated = when {
-                card != null -> {
-                    store.applyFresh(card, System.currentTimeMillis())
-                    true
+        save {
+            try {
+                val card = attempt {
+                    withContext(Dispatchers.IO) { TcgDexApi.card(item.card.lang, item.card.id) }
+                }.getOrNull()
+                val updated = when {
+                    card != null -> {
+                        store.applyFresh(listOf(card), System.currentTimeMillis())
+                        true
+                    }
+                    // TCGdex nicht erreichbar: der Preis steht auch im Cardmarket-Preisführer.
+                    // Für eine einzelne Karte wird er aber nicht eigens über Mobilfunk geladen.
+                    else -> priceGuideIsFree() && applyPriceGuide(listOf(item.card)).isEmpty()
                 }
-                // TCGdex nicht erreichbar: der Preis steht auch im Cardmarket-Preisführer.
-                // Für eine einzelne Karte wird er aber nicht eigens über Mobilfunk geladen.
-                else -> priceGuideIsFree() && applyPriceGuide(listOf(item.card)).isEmpty()
+                notify(if (updated) "Preis aktualisiert." else "Preis konnte nicht geladen werden.")
+            } finally {
+                _refreshingOne.value = null
             }
-            notify(if (updated) "Preis aktualisiert." else "Preis konnte nicht geladen werden.")
-            _refreshingOne.value = null
         }
     }
 }

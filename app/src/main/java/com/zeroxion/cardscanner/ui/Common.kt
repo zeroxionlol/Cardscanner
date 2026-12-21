@@ -1,13 +1,21 @@
 package com.zeroxion.cardscanner.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,12 +25,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.zeroxion.cardscanner.data.VARIANT_HOLO
+import com.zeroxion.cardscanner.data.VARIANT_NORMAL
+import java.io.File
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -112,6 +123,51 @@ fun CardArt(
             )
         }
     }
+}
+
+/** Eigenes Foto einer Karte, oder null, wenn es keines (mehr) gibt. Fragt den Speicher nur einmal je Pfad. */
+@Composable
+fun rememberPhoto(path: String?): File? =
+    remember(path) { path?.let { File(it) }?.takeIf { it.exists() } }
+
+/** Umschalter zwischen den Preisen für Normal und Holo/Reverse. */
+@Composable
+fun VariantPicker(selected: String, onSelect: (String) -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Variante",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        SetChip("Normal", selected = selected == VARIANT_NORMAL, onClick = { onSelect(VARIANT_NORMAL) })
+        SetChip("Holo / Reverse", selected = selected == VARIANT_HOLO, onClick = { onSelect(VARIANT_HOLO) })
+    }
+}
+
+/** Suchfeld für die eigene Sammlung. */
+@Composable
+fun CollectionSearchField(query: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onChange,
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        shape = RoundedCornerShape(18.dp),
+        placeholder = { Text("Sammlung durchsuchen") },
+        colors = glassFieldColors(),
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onChange("") }) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Suche leeren")
+                }
+            }
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+    )
 }
 
 @Composable

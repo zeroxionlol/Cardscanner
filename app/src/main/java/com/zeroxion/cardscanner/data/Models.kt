@@ -40,6 +40,10 @@ data class CardInfo(
     val numberLabel: String
         get() = if (officialCount != null && officialCount > 0) "$localId/$officialCount" else localId
 
+    /** Set und Nummer in einer Zeile, z. B. "Obsidian Flammen · 125/197". */
+    val setLabel: String
+        get() = listOf(setName, numberLabel).filter { it.isNotBlank() }.joinToString(" · ")
+
     val hasNormal: Boolean get() = normal?.hasAny == true
     val hasHolo: Boolean get() = holo?.hasAny == true
 
@@ -88,12 +92,21 @@ data class CollectionItem(
 ) {
     val unitPrice: Double? get() = card.prices(variant)?.headline
     val totalPrice: Double get() = (unitPrice ?: 0.0) * quantity
+
+    /** Ob [query] in Name, Set oder Nummer vorkommt (leer passt immer). */
+    fun matches(query: String): Boolean {
+        val q = query.trim()
+        return q.isEmpty() || listOf(card.name, card.setName, card.localId).any { it.contains(q, ignoreCase = true) }
+    }
 }
 
 /** Seitenaufteilung eines Binders, z. B. 3 × 3 Taschen pro Seite. */
 data class BinderLayout(val columns: Int, val rows: Int) {
     val pageSize: Int get() = columns * rows
     val label: String get() = "$columns × $rows"
+
+    /** So viele Seiten braucht es, damit alle belegten Taschen [slots] Platz haben. */
+    fun pagesFor(slots: Set<Int>): Int = slots.maxOrNull()?.let { it / pageSize + 1 } ?: 0
 
     companion object {
         val all = listOf(BinderLayout(2, 2), BinderLayout(3, 3), BinderLayout(4, 3))

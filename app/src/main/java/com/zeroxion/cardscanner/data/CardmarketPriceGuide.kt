@@ -48,7 +48,9 @@ object CardmarketPriceGuide {
     /**
      * Preise der Produkte [wanted]. Lädt die Datei (rund 16 MB) nach [dir], wenn dort keine aktuelle
      * liegt; hat sich bei Cardmarket nichts geändert, bleibt es bei einer kurzen Nachfrage.
+     * Nur ein Aufruf zur Zeit: zwei Downloads würden in dieselbe Nebendatei schreiben.
      */
+    @Synchronized
     fun load(dir: File, wanted: Set<Long>, now: Long = System.currentTimeMillis()): Guide {
         if (wanted.isEmpty()) return Guide(null, emptyMap())
         val file = file(dir)
