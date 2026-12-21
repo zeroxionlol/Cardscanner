@@ -10,7 +10,6 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
-import com.zeroxion.cardscanner.ui.Night
 import com.zeroxion.cardscanner.ui.TypeTheme
 import com.zeroxion.cardscanner.ui.drawTypeArt
 import org.junit.Assume.assumeTrue
@@ -36,7 +35,7 @@ class TypeArtPreviewTest {
             listOf(0.1f, 0.37f).forEachIndexed { i, t ->
                 val image = ImageBitmap(w, h)
                 CanvasDrawScope().draw(Density(1.85f), LayoutDirection.Ltr, Canvas(image), Size(w.toFloat(), h.toFloat())) {
-                    drawRect(Brush.verticalGradient(listOf(theme.backgroundTop, Night)))
+                    drawRect(Brush.verticalGradient(listOf(theme.backgroundTop, theme.backgroundMiddle)))
                     theme.glows.forEachIndexed { g, c ->
                         val center = listOf(Offset(0f, h * 0.04f), Offset(w * 1f, h * 0.3f), Offset(0f, h * 0.72f), Offset(w * 1f, h * 1f))[g]
                         drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.3f), c.copy(alpha = 0f)), center, h * 0.55f), h * 0.55f, center)

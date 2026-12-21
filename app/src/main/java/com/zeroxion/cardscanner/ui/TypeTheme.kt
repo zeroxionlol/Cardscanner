@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Color
 /**
  * Farbwelten zum Umschalten. Jede hat eine Akzentfarbe (Knöpfe, Preise, Scan-Rahmen),
  * einen Verlauf für die Wert-Kachel und eigene Farbflecken im Hintergrund.
+ * [NEUTRAL] ist die ruhige Ausnahme: nur Grautöne, keine Motive und nichts bewegt sich.
  */
 enum class TypeTheme(
     val key: String,
@@ -18,6 +19,10 @@ enum class TypeTheme(
     val hero: List<Color>,
     val glows: List<Color>,
     val backgroundTop: Color,
+    val backgroundMiddle: Color = Color(0xFF060918),
+    val backgroundBottom: Color = Color(0xFF070A1C),
+    /** false: Motive, Holo-Glanz und Übergänge stehen still. */
+    val animated: Boolean = true,
 ) {
     CLASSIC(
         "classic", "Klassik",
@@ -60,6 +65,16 @@ enum class TypeTheme(
         hero = listOf(Color(0xFFC026D3), Color(0xFF9333EA), Color(0xFF4F46E5)),
         glows = listOf(Color(0xFFD946EF), Color(0xFF8B5CF6), Color(0xFFF472B6), Color(0xFF6366F1)),
         backgroundTop = Color(0xFF1D0B33),
+    ),
+    NEUTRAL(
+        "neutral", "Neutral",
+        accent = Color(0xFFD4D4D8), accentLight = Color(0xFFF4F4F5),
+        hero = listOf(Color(0xFF52525B), Color(0xFF46464E), Color(0xFF3A3A41)),
+        glows = listOf(Color(0xFF71717A), Color(0xFF52525B), Color(0xFF52525B), Color(0xFF3F3F46)),
+        backgroundTop = Color(0xFF1C1C1F),
+        backgroundMiddle = Color(0xFF111113),
+        backgroundBottom = Color(0xFF111113),
+        animated = false,
     ),
     ;
 

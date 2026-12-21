@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
@@ -44,10 +46,15 @@ fun ThemePickerSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
+        Column(
+            Modifier
+                // Drei Reihen passen auf kleinen Bildschirmen nicht ganz ins Blatt.
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 32.dp),
+        ) {
             Text("Farbwelt", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Wähle deinen Lieblingstyp – die ganze App färbt sich danach ein.",
+                "Wähle deinen Lieblingstyp – die ganze App färbt sich danach ein. Neutral bleibt grau und ohne Animationen.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -77,12 +84,14 @@ fun ThemePickerSheet(
 @Composable
 private fun ThemeTile(theme: TypeTheme, time: () -> Float, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(20.dp)
-    val ring by animateDpAsState(if (selected) 2.5.dp else 1.dp, label = "themeRing")
+    val target = if (selected) 2.5.dp else 1.dp
+    val animated by animateDpAsState(target, label = "themeRing")
+    val ring = if (LocalTypeTheme.current.animated) animated else target
     Column(
         modifier = modifier
             .clip(shape)
             .background(
-                Brush.verticalGradient(listOf(theme.backgroundTop, Night)),
+                Brush.verticalGradient(listOf(theme.backgroundTop, theme.backgroundMiddle)),
                 shape,
             )
             .border(ring, if (selected) theme.accent else Color.White.copy(alpha = 0.16f), shape)
@@ -96,7 +105,7 @@ private fun ThemeTile(theme: TypeTheme, time: () -> Float, selected: Boolean, on
                 .fillMaxWidth()
                 .height(84.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(Brush.verticalGradient(listOf(theme.backgroundTop, Night))),
+                .background(Brush.verticalGradient(listOf(theme.backgroundTop, theme.backgroundMiddle))),
         ) {
             drawTypeArt(theme, time(), scale = 0.42f)
         }

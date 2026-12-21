@@ -44,7 +44,6 @@ import dev.chrisbanes.haze.HazeTint
 // ---------------------------------------------------------------- Farben der Energie-Typen
 
 val Fire = Color(0xFFFF5D5D)
-val Water = Color(0xFF4DA3FF)
 val Grass = Color(0xFF4ADE80)
 val Psychic = Color(0xFFC084FC)
 
@@ -60,6 +59,11 @@ val Gold: Color
     @Composable @ReadOnlyComposable get() = LocalTypeTheme.current.accent
 val Electric: Color
     @Composable @ReadOnlyComposable get() = LocalTypeTheme.current.accent
+
+/** Blau für Hinweise und Sortier-Chips; in der neutralen Farbwelt grau. */
+val Water: Color
+    @Composable @ReadOnlyComposable
+    get() = if (LocalTypeTheme.current == TypeTheme.NEUTRAL) TypeTheme.NEUTRAL.accent else Color(0xFF4DA3FF)
 
 /** Verlauf von Akzent-hell nach Akzent – für Pillen und den aktiven Tab. */
 val AccentBrush: Brush
@@ -80,8 +84,14 @@ private val typeBrushes = listOf(
     Brush.linearGradient(listOf(Color(0xFFE879F9), Color(0xFF7C3AED))), // Psycho
 )
 
-/** Fester Energie-Farbverlauf je Schlüssel, z. B. für Binder ohne Coverfoto. */
-fun typeBrushFor(key: String): Brush = typeBrushes[Math.floorMod(key.hashCode(), typeBrushes.size)]
+/** Fester Energie-Farbverlauf je Schlüssel, z. B. für Binder ohne Coverfoto (neutral: grau). */
+@Composable
+@ReadOnlyComposable
+fun typeBrushFor(key: String): Brush {
+    val theme = LocalTypeTheme.current
+    if (theme == TypeTheme.NEUTRAL) return theme.heroBrush
+    return typeBrushes[Math.floorMod(key.hashCode(), typeBrushes.size)]
+}
 
 // ---------------------------------------------------------------- Glas
 
@@ -108,25 +118,38 @@ fun Modifier.glass(
     .border(1.dp, GlassBorder, shape)
 
 /** Deckendes Glas über scrollendem Inhalt, wo kein echter Weichzeichner möglich ist. */
-fun Modifier.frostedPanel(shape: Shape): Modifier = this
-    .clip(shape)
-    .background(
-        Brush.verticalGradient(listOf(Color(0xE6141A3A), Color(0xF20A0E24))),
-        shape,
-    )
-    .border(1.dp, GlassBorder, shape)
+@Composable
+fun Modifier.frostedPanel(shape: Shape): Modifier {
+    val colors = if (LocalTypeTheme.current == TypeTheme.NEUTRAL) {
+        listOf(Color(0xE6232326), Color(0xF2161618))
+    } else {
+        listOf(Color(0xE6141A3A), Color(0xF20A0E24))
+    }
+    return this
+        .clip(shape)
+        .background(Brush.verticalGradient(colors), shape)
+        .border(1.dp, GlassBorder, shape)
+}
 
 /** Echte Unschärfe hinter der Navigationsleiste (ab Android 12, sonst getöntes Glas). */
-val GlassHaze = HazeStyle(
-    backgroundColor = Night,
-    tints = listOf(HazeTint(Color(0xFF141A3A).copy(alpha = 0.55f))),
+val GlassHaze: HazeStyle
+    @Composable @ReadOnlyComposable
+    get() = if (LocalTypeTheme.current == TypeTheme.NEUTRAL) NeutralHaze else NightHaze
+
+private val NightHaze = hazeStyle(background = Night, tint = Color(0xFF141A3A))
+private val NeutralHaze = hazeStyle(background = TypeTheme.NEUTRAL.backgroundMiddle, tint = Color(0xFF232326))
+
+private fun hazeStyle(background: Color, tint: Color) = HazeStyle(
+    backgroundColor = background,
+    tints = listOf(HazeTint(tint.copy(alpha = 0.55f))),
     blurRadius = 28.dp,
     noiseFactor = 0.08f,
 )
 
-/** Langsam über die Fläche wandernder Glanz wie bei einer Holo-Karte. */
+/** Langsam über die Fläche wandernder Glanz wie bei einer Holo-Karte (nicht in ruhigen Farbwelten). */
 @Composable
 fun Modifier.holoShimmer(): Modifier {
+    if (!LocalTypeTheme.current.animated) return this
     val transition = rememberInfiniteTransition(label = "holo")
     val progress by transition.animateFloat(
         initialValue = -0.6f,
@@ -161,7 +184,7 @@ fun AppBackground(modifier: Modifier = Modifier) {
 @Composable
 private fun BackgroundGlows(theme: TypeTheme) {
     Canvas(Modifier.fillMaxSize()) {
-        drawRect(Brush.verticalGradient(listOf(theme.backgroundTop, Night, Color(0xFF070A1C))))
+        drawRect(Brush.verticalGradient(listOf(theme.backgroundTop, theme.backgroundMiddle, theme.backgroundBottom)))
         val r = maxOf(size.width, size.height) * 0.55f
         val (a, b, c, d) = theme.glows
         glow(a, Offset(size.width * -0.05f, size.height * 0.04f), r, 0.34f)
@@ -235,6 +258,29 @@ private val Scheme = darkColorScheme(
     onError = Color(0xFF2B0008),
 )
 
+/** Dieselben Rollen ohne Blaustich, für die neutrale Farbwelt. Fehler bleiben rot. */
+private val NeutralScheme = Scheme.copy(
+    secondary = Color(0xFFA1A1AA),
+    onSecondary = Color(0xFF18181B),
+    secondaryContainer = Color(0xFF3F3F46),
+    onSecondaryContainer = Color(0xFFF4F4F5),
+    tertiary = Color(0xFFD4D4D8),
+    onTertiary = Color(0xFF18181B),
+    background = TypeTheme.NEUTRAL.backgroundMiddle,
+    onBackground = Color(0xFFF4F4F5),
+    surface = TypeTheme.NEUTRAL.backgroundMiddle,
+    onSurface = Color(0xFFF4F4F5),
+    surfaceVariant = Color(0xFF2E2E33),
+    onSurfaceVariant = Color(0xFFB4B4BC),
+    surfaceContainerLowest = Color(0xFF0C0C0D),
+    surfaceContainerLow = Color(0xFF18181A),
+    surfaceContainer = Color(0xFF1E1E21),
+    surfaceContainerHigh = Color(0xFF28282C),
+    surfaceContainerHighest = Color(0xFF333338),
+    outline = Color(0xFF5A5A63),
+    outlineVariant = Color(0xFF3A3A40),
+)
+
 private val Base = Typography()
 
 private val AppTypography = Typography(
@@ -252,17 +298,18 @@ private val AppTypography = Typography(
 @Composable
 fun CardscannerTheme(theme: TypeTheme = TypeTheme.CLASSIC, content: @Composable () -> Unit) {
     val scheme = remember(theme) {
-        Scheme.copy(
+        val base = if (theme == TypeTheme.NEUTRAL) NeutralScheme else Scheme
+        base.copy(
             primary = theme.accent,
             onPrimary = Ink,
-            primaryContainer = theme.accent.copy(alpha = 0.22f).compositeOver(Night),
+            primaryContainer = theme.accent.copy(alpha = 0.22f).compositeOver(theme.backgroundMiddle),
             onPrimaryContainer = theme.accentLight,
         )
     }
     MaterialTheme(colorScheme = scheme, typography = AppTypography) {
         // Helle Grundschrift überall – auch in Flächen ohne eigene Hintergrundfarbe.
         CompositionLocalProvider(
-            LocalContentColor provides Scheme.onBackground,
+            LocalContentColor provides scheme.onBackground,
             LocalTypeTheme provides theme,
             content = content,
         )
