@@ -138,14 +138,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Kategorie, in die neu gescannte Karten gelegt werden (bleibt für die nächsten Scans gewählt). */
     val scanGroupId: StateFlow<String?> = _scanGroupId
 
+    private val _dataLost = MutableStateFlow(prefs.getBoolean("dataLost", false))
+    /**
+     * Gespeicherte Daten waren unlesbar, und es gab keine Sicherung. Gilt über Neustarts hinweg, bis der
+     * Nutzer es bestätigt: Beim nächsten Start sähe er sonst nur eine leere Sammlung ohne Erklärung.
+     */
+    val dataLost: StateFlow<Boolean> = _dataLost
+
+    fun confirmDataLost() = setDataLost(false)
+
+    private fun setDataLost(lost: Boolean) {
+        prefs.edit().putBoolean("dataLost", lost).apply()
+        _dataLost.value = lost
+    }
+
     init {
         viewModelScope.launch {
             when (store.load()) {
                 LoadResult.OK -> Unit
                 LoadResult.RESTORED ->
                     notify("Gespeicherte Daten waren beschädigt. Die letzte Sicherung wurde geladen.")
-                LoadResult.LOST ->
-                    notify("Gespeicherte Daten sind beschädigt und nicht lesbar. Die defekte Datei bleibt erhalten.")
+                LoadResult.LOST -> setDataLost(true)
             }
         }
     }

@@ -14,12 +14,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,6 +88,9 @@ fun CardscannerApp(vm: MainViewModel = viewModel()) {
     LaunchedEffect(Unit) {
         vm.messages.collect { snackbar.showSnackbar(it) }
     }
+
+    val dataLost by vm.dataLost.collectAsStateWithLifecycle()
+    if (dataLost) DataLostDialog(onConfirm = vm::confirmDataLost)
 
     // Merkt sich Suche, Sortierung, Scrollstand und Binderseite, während eine Karte oder ein anderer Tab offen ist.
     val screens = rememberSaveableStateHolder()
@@ -218,4 +223,22 @@ fun CardscannerApp(vm: MainViewModel = viewModel()) {
             }
         }
     }
+}
+
+/** Schließt sich nur über den Knopf, damit die Nachricht nicht durch versehentliches Tippen verschwindet. */
+@Composable
+private fun DataLostDialog(onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("Gespeicherte Daten nicht lesbar") },
+        text = {
+            Text(
+                "Eine Datei mit deiner Sammlung, deinen Kategorien oder deinen Bindern ist beschädigt, und es gibt " +
+                    "keine lesbare Sicherung. Deshalb fehlen Einträge.\n\n" +
+                    "Die beschädigte Datei bleibt auf dem Handy erhalten. Deinstalliere die App nicht und lösche " +
+                    "ihre Daten nicht, sonst geht auch diese Datei verloren.",
+            )
+        },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Verstanden") } },
+    )
 }
