@@ -1,7 +1,12 @@
 name: API-Check
 
-# Prüft von Hand, ob die TCGdex-API noch so antwortet, wie die App es erwartet.
+# Prüft jede Woche (und auf Knopfdruck), ob die TCGdex-API und der Cardmarket-Preisführer
+# noch so antworten, wie die App es erwartet.
 on:
+  schedule:
+    # Montags 05:17 UTC (06:17 bzw. im Sommer 07:17 deutscher Zeit): nach der nächtlichen
+    # Preisaktualisierung und abseits der vollen Stunde, zu der GitHub oft verspätet startet.
+    - cron: "17 5 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -10,6 +15,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
