@@ -88,14 +88,53 @@ object ImageUtils {
         // 5) Als JPEG in den App-Speicher schreiben.
         if (!targetDir.exists() && !targetDir.mkdirs()) throw IOException("Speicherordner fehlt")
         val file = File(targetDir, "${UUID.randomUUID()}.jpg")
-        FileOutputStream(file).use { out ->
-            if (!result.compress(Bitmap.CompressFormat.JPEG, 90, out)) {
-                throw IOException("Bild konnte nicht gespeichert werden")
-            }
+        try {
+            writeJpeg(result, file)
+        } finally {
+            if (result !== decoded) decoded.recycle()
+            result.recycle()
         }
-        if (result !== decoded) decoded.recycle()
-        result.recycle()
         return file
+    }
+
+    /** Verkleinert ein gespeichertes Foto auf höchstens [maxDim] Bildpunkte je Seite; kleinere bleiben unverändert. */
+    fun shrink(file: File, maxDim: Int) {
+        val bitmap = BitmapFactory.decodeFile(file.path) ?: return
+        val longest = maxOf(bitmap.width, bitmap.height)
+        if (longest <= maxDim) {
+            bitmap.recycle()
+            return
+        }
+        val scale = maxDim.toFloat() / longest
+        val small = Bitmap.createScaledBitmap(
+            bitmap,
+            Math.round(bitmap.width * scale).coerceAtLeast(1),
+            Math.round(bitmap.height * scale).coerceAtLeast(1),
+            true,
+        )
+        bitmap.recycle()
+        // Erst daneben schreiben und dann tauschen: das Foto wird gerade angezeigt.
+        val fresh = File(file.path + ".neu")
+        try {
+            writeJpeg(small, fresh)
+        } finally {
+            small.recycle()
+        }
+        if (!fresh.renameTo(file)) fresh.delete()
+    }
+
+    private fun writeJpeg(bitmap: Bitmap, file: File) {
+        try {
+            FileOutputStream(file).use { out ->
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) {
+                    throw IOException("Bild konnte nicht gespeichert werden")
+                }
+            }
+        } catch (e: IOException) {
+            // Keine halben Dateien liegen lassen.
+            file.delete()
+            throw e
+        }
     }
 
     /** Drehung im Uhrzeigersinn, die das Foto aufrichtet (fehlt die Angabe: 0). */

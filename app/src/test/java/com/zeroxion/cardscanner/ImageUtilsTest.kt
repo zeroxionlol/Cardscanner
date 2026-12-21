@@ -127,4 +127,15 @@ class ImageUtilsTest {
         val notAnImage = tmp.newFile("kaputt.jpg").apply { writeText("das ist kein Bild") }
         ImageUtils.importImage(tmp.newFolder("photos"), 2000) { FileInputStream(notAnImage) }
     }
+
+    @Test
+    fun shrinkReplacesLargePhotosOnly() {
+        val large = jpeg(1500, 2800)
+        ImageUtils.shrink(large, 2000)
+        assertEquals(1071 to 2000, sizeOf(large))
+        val small = jpeg(700, 900)
+        val before = small.readBytes()
+        ImageUtils.shrink(small, 2000)
+        assertTrue(before.contentEquals(small.readBytes()))
+    }
 }

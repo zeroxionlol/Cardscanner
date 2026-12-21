@@ -60,4 +60,21 @@ object TextLayout {
         if (factor > limit) factor = limit.coerceAtLeast(1f)
         return factor
     }
+
+    /** Wie viele Buchstaben insgesamt gelesen wurden – ein Maß dafür, ob die Karte richtig herum liegt. */
+    fun letters(lines: List<OcrLine>): Int = lines.sumOf { line -> line.text.count { it.isLetter() } }
+
+    /**
+     * Um wie viele Vierteldrehungen im Uhrzeigersinn der Text verdreht ist (0 bis 3). Lange Zeilen
+     * zählen mehr; ohne klare Mehrheit gilt der Text als aufrecht.
+     */
+    fun quarterTurns(lines: List<OcrLine>): Int {
+        val weights = IntArray(4)
+        for (line in lines) {
+            val quarters = Math.round(line.angle / 90f)
+            weights[((quarters % 4) + 4) % 4] += line.text.count { it.isLetterOrDigit() }
+        }
+        val best = weights.indices.maxByOrNull { weights[it] } ?: 0
+        return if (weights[best] > weights.sum() * 0.6f) best else 0
+    }
 }

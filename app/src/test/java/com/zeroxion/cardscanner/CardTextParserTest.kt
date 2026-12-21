@@ -1,5 +1,6 @@
 package com.zeroxion.cardscanner
 
+import com.zeroxion.cardscanner.scan.CardNumber
 import com.zeroxion.cardscanner.scan.CardTextParser
 import com.zeroxion.cardscanner.scan.OcrLine
 import org.junit.Assert.assertEquals
@@ -274,5 +275,37 @@ class CardTextParserTest {
         assertEquals(1.0, CardTextParser.similarity("Glurak", "glurak"), 0.0001)
         assertEquals(1.0, CardTextParser.similarity("Glurak-ex", "Glurak ex"), 0.0001)
         assertTrue(CardTextParser.similarity("Glurak", "Glurax") > CardTextParser.similarity("Glurak", "Pikachu"))
+    }
+
+    @Test
+    fun majorityOfThePassesDecidesTheNumber() {
+        val lines = listOf(OcrLine("Glurak ex", 100, 160), OcrLine("125/197", 1880, 1905))
+        val bottom = listOf(OcrLine("126/197", 1880, 1905), OcrLine("OBF DE 125/197", 1881, 1906))
+        val parsed = CardTextParser.parse(lines, bottom)
+        assertEquals("125", parsed.localId)
+        assertEquals(197, parsed.setTotal)
+        assertEquals(listOf(CardNumber("126", 197)), parsed.otherNumbers)
+
+        // Einig, nur mit anderer Schreibweise: kein Widerspruch.
+        assertTrue(CardTextParser.parse(listOf(OcrLine("Evoli", 100, 160), OcrLine("004/165", 1880, 1905)), listOf(OcrLine("4/165", 1880, 1905))).otherNumbers.isEmpty())
+    }
+
+    @Test
+    fun hitPoints() {
+        fun hp(vararg head: OcrLine) =
+            CardTextParser.parse(head.toList() + OcrLine("Schwäche x2", 1700, 1730, 100, 400)).hp
+        assertEquals(330, hp(OcrLine("Glurak ex KP 330", 100, 160, 100, 1300)))
+        assertEquals(60, hp(OcrLine("Pikachu", 100, 160, 100, 500), OcrLine("60 HP", 100, 160, 1000, 1300)))
+        assertEquals(120, hp(OcrLine("Zapdos", 100, 160, 100, 500), OcrLine("120", 100, 160, 1100, 1300)))
+        // Kein Vielfaches von 10: verlesen.
+        assertEquals(null, hp(OcrLine("Pikachu KP 67", 100, 160, 100, 1300)))
+        assertEquals(null, hp(OcrLine("Pikachu", 100, 160, 100, 500)))
+    }
+
+    @Test
+    fun oneHalfOfAMisreadNameIsIntact() {
+        assertEquals(listOf("Giu", "rak"), CardTextParser.fragments("Giurak ex"))
+        assertEquals(listOf("Koko", "owei"), CardTextParser.fragments("Alola-Kokoowei"))
+        assertTrue(CardTextParser.fragments("Evoli").isEmpty())
     }
 }

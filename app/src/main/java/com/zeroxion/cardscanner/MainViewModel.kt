@@ -19,6 +19,7 @@ import com.zeroxion.cardscanner.data.CollectionStore
 import com.zeroxion.cardscanner.data.PullRates
 import com.zeroxion.cardscanner.data.ScanLangs
 import com.zeroxion.cardscanner.data.TcgDexApi
+import com.zeroxion.cardscanner.scan.ArtComparer
 import com.zeroxion.cardscanner.scan.CardMatcher
 import com.zeroxion.cardscanner.scan.CardTextParser
 import com.zeroxion.cardscanner.scan.FrameCrop
@@ -26,6 +27,7 @@ import com.zeroxion.cardscanner.scan.ImageUtils
 import com.zeroxion.cardscanner.scan.ParsedCard
 import com.zeroxion.cardscanner.scan.ScanFrame
 import com.zeroxion.cardscanner.scan.TextReader
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -68,6 +70,12 @@ data class RefreshState(
     val done: Int = 0,
     val total: Int = 0,
 )
+
+/** Längste Seite des Fotos beim Lesen: die winzige Kartennummer braucht jede Zeile der Kamera. */
+private const val SCAN_SIZE = 2800
+
+/** Längste Seite des Fotos in der Sammlung. */
+private const val STORED_SIZE = 2000
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val store = CollectionStore(app)
@@ -254,8 +262,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _scan.value = ScanState.Working(null, "Foto wird gespeichert …")
             val photo = try {
                 withContext(Dispatchers.IO) {
-                    if (frame == null) ImageUtils.importImage(app, source)
-                    else ImageUtils.importImage(app, source) { width, height ->
+                    if (frame == null) ImageUtils.importImage(app, source, SCAN_SIZE)
+                    else ImageUtils.importImage(app, source, SCAN_SIZE) { width, height ->
                         ScanFrame.toImageFractions(frame.box, frame.viewWidth, frame.viewHeight, width, height)
                     }
                 }
@@ -267,12 +275,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             _scan.value = ScanState.Working(photo, "Text wird gelesen …")
+            var art: ArtComparer? = null
             val parsed = try {
                 val text = TextReader.read(photo, ScanLangs.byCode(_lang.value).script)
-                CardTextParser.parse(text.lines, text.bottomLines)
+                art = text.art
+                withContext(Dispatchers.Default) { CardTextParser.parse(text.lines, text.bottomLines) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 ParsedCard(emptyList(), null, null)
             }
+            // Zum Lesen war die volle Schärfe nützlich, für die Sammlung reicht weniger.
+            withContext(Dispatchers.IO) { runCatching { ImageUtils.shrink(photo, STORED_SIZE) } }
 
             _scan.value = ScanState.Working(photo, "Karte wird gesucht …")
             val scanLang = ScanLangs.byCode(_lang.value)
@@ -280,10 +294,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (parsed.isEmpty) emptyList()
                 else withContext(Dispatchers.IO) {
                     var hits = emptyList<CardInfo>()
+                    var failure: Exception? = null
                     for (apiLang in scanLang.apiLangs) {
-                        hits = CardMatcher.find(parsed, apiLang)
+                        // Fällt eine Datenbank aus, kann die nächste die Karte trotzdem kennen.
+                        try {
+                            hits = CardMatcher.find(parsed, apiLang, art)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            failure = e
+                        }
                         if (hits.isNotEmpty()) break
                     }
+                    if (hits.isEmpty()) failure?.let { throw it }
                     hits
                 }
             }
