@@ -45,6 +45,9 @@ object TcgDexApi {
 
     private fun fetch(url: String): String? {
         val conn = URL(url).openConnection() as HttpURLConnection
+        // Nach einer vollständig gelesenen Antwort bleibt die Verbindung für die nächste Anfrage offen:
+        // ein Scan stellt viele Anfragen, und jeder neue Verbindungsaufbau kostet unterwegs spürbar Zeit.
+        var reusable = false
         try {
             conn.connectTimeout = 15_000
             conn.readTimeout = 25_000
@@ -52,9 +55,11 @@ object TcgDexApi {
             conn.setRequestProperty("User-Agent", "Cardscanner-Android")
             val code = conn.responseCode
             if (code == 404) return null
-            if (code >= 500) throw Transient("Server antwortet mit $code")
+            if (code >= 500 || code == 429) throw Transient("Server antwortet mit $code")
             if (code !in 200..299) throw ApiException("Server antwortet mit $code")
-            return conn.inputStream.bufferedReader().use { it.readText() }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            reusable = true
+            return body
         } catch (e: ApiException) {
             throw e
         } catch (e: Transient) {
@@ -62,18 +67,12 @@ object TcgDexApi {
         } catch (e: Exception) {
             throw Transient("Keine Verbindung zur Kartendatenbank", e)
         } finally {
-            conn.disconnect()
+            if (!reusable) conn.disconnect()
         }
     }
 
     private fun enc(value: String): String =
         URLEncoder.encode(value, "UTF-8").replace("+", "%20")
-
-    private fun JSONObject.str(key: String): String? =
-        if (has(key) && !isNull(key)) optString(key).takeIf { it.isNotBlank() } else null
-
-    private fun JSONObject.dbl(key: String): Double? =
-        if (has(key) && !isNull(key)) optDouble(key).takeIf { !it.isNaN() } else null
 
     private fun parseBriefs(array: JSONArray?): List<CardBrief> {
         if (array == null) return emptyList()

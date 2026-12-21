@@ -14,19 +14,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Style
-import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -67,6 +69,8 @@ private const val TAB_COLLECTION = 0
 private const val TAB_BINDERS = 1
 private const val TAB_SCAN = 2
 
+private fun binderKey(id: String) = "binder-$id"
+
 @Composable
 fun CardscannerApp(vm: MainViewModel = viewModel()) {
     var tab by rememberSaveable { mutableStateOf(TAB_COLLECTION) }
@@ -85,9 +89,20 @@ fun CardscannerApp(vm: MainViewModel = viewModel()) {
         vm.messages.collect { snackbar.showSnackbar(it) }
     }
 
-    val detailItem = detailUid?.let { uid -> items.firstOrNull { it.uid == uid } }
-    val detailItems = remember(items, detailOrder, detailItem) {
-        val ordered = detailOrder.mapNotNull { id -> items.firstOrNull { it.uid == id } }
+    val dataLost by vm.dataLost.collectAsStateWithLifecycle()
+    if (dataLost) DataLostDialog(onConfirm = vm::confirmDataLost)
+
+    // Merkt sich Suche, Sortierung, Scrollstand und Binderseite, während eine Karte oder ein anderer Tab offen ist.
+    val screens = rememberSaveableStateHolder()
+    fun closeBinder() {
+        binderId?.let { screens.removeState(binderKey(it)) }
+        binderId = null
+    }
+
+    val byUid = remember(items) { items.associateBy { it.uid } }
+    val detailItem = detailUid?.let { byUid[it] }
+    val detailItems = remember(byUid, detailOrder, detailItem) {
+        val ordered = detailOrder.mapNotNull { byUid[it] }
         if (detailItem != null && ordered.none { it.uid == detailItem.uid }) listOf(detailItem) else ordered
     }
 
@@ -96,7 +111,7 @@ fun CardscannerApp(vm: MainViewModel = viewModel()) {
         if (scan is ScanState.Result) vm.discardScan() else tab = TAB_COLLECTION
     }
     BackHandler(enabled = detailItem == null && tab == TAB_BINDERS) {
-        if (openBinder != null) binderId = null else tab = TAB_COLLECTION
+        if (openBinder != null) closeBinder() else tab = TAB_COLLECTION
     }
 
     val hazeState = remember { HazeState() }
@@ -129,7 +144,7 @@ fun CardscannerApp(vm: MainViewModel = viewModel()) {
                     selected = tab,
                     onSelect = { next ->
                         // Erneutes Tippen auf "Binder" führt zurück zur Übersicht.
-                        if (next == TAB_BINDERS && tab == TAB_BINDERS) binderId = null
+                        if (next == TAB_BINDERS && tab == TAB_BINDERS) closeBinder()
                         tab = next
                     },
                     hazeState = hazeState,
@@ -143,7 +158,9 @@ fun CardscannerApp(vm: MainViewModel = viewModel()) {
                 .fillMaxSize()
                 .hazeSource(hazeState),
         ) {
-            AppBackground()
+            // Das Kamerabild deckt alles ab; der animierte Hintergrund würde nur unsichtbar Akku kosten.
+            val cameraOpen = detailItem == null && tab == TAB_SCAN && scan is ScanState.Camera
+            if (!cameraOpen) AppBackground()
             when {
                 detailItem != null -> {
                     val start = detailItems.indexOfFirst { it.uid == detailItem.uid }.coerceAtLeast(0)
@@ -166,38 +183,62 @@ fun CardscannerApp(vm: MainViewModel = viewModel()) {
                     }
                 }
 
-                tab == TAB_BINDERS && openBinder != null -> BinderScreen(
-                    vm = vm,
-                    binder = openBinder,
-                    padding = padding,
-                    onBack = { binderId = null },
-                    onOpenCard = { uid, order ->
-                        detailOrder = ArrayList(order)
-                        detailUid = uid
-                    },
-                )
+                tab == TAB_BINDERS && openBinder != null -> screens.SaveableStateProvider(binderKey(openBinder.id)) {
+                    BinderScreen(
+                        vm = vm,
+                        binder = openBinder,
+                        padding = padding,
+                        onBack = { closeBinder() },
+                        onOpenCard = { uid, order ->
+                            detailOrder = ArrayList(order)
+                            detailUid = uid
+                        },
+                    )
+                }
 
-                tab == TAB_BINDERS -> BinderListScreen(
-                    vm = vm,
-                    padding = padding,
-                    onOpen = { binderId = it },
-                )
+                tab == TAB_BINDERS -> screens.SaveableStateProvider("binders") {
+                    BinderListScreen(
+                        vm = vm,
+                        padding = padding,
+                        onOpen = { binderId = it },
+                    )
+                }
 
                 tab == TAB_SCAN -> ScanScreen(
                     vm = vm,
                     padding = padding,
                 )
 
-                else -> CollectionScreen(
-                    vm = vm,
-                    padding = padding,
-                    onOpen = { uid, order ->
-                        detailOrder = ArrayList(order)
-                        detailUid = uid
-                    },
-                    onScan = { tab = TAB_SCAN },
-                )
+                else -> screens.SaveableStateProvider("collection") {
+                    CollectionScreen(
+                        vm = vm,
+                        padding = padding,
+                        onOpen = { uid, order ->
+                            detailOrder = ArrayList(order)
+                            detailUid = uid
+                        },
+                        onScan = { tab = TAB_SCAN },
+                    )
+                }
             }
         }
     }
+}
+
+/** Schließt sich nur über den Knopf, damit die Nachricht nicht durch versehentliches Tippen verschwindet. */
+@Composable
+private fun DataLostDialog(onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("Gespeicherte Daten nicht lesbar") },
+        text = {
+            Text(
+                "Eine Datei mit deiner Sammlung, deinen Kategorien oder deinen Bindern ist beschädigt, und es gibt " +
+                    "keine lesbare Sicherung. Deshalb fehlen Einträge.\n\n" +
+                    "Die beschädigte Datei bleibt auf dem Handy erhalten. Deinstalliere die App nicht und lösche " +
+                    "ihre Daten nicht, sonst geht auch diese Datei verloren.",
+            )
+        },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Verstanden") } },
+    )
 }
