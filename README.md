@@ -26,6 +26,10 @@ zeigt den aktuellen Cardmarket-Preis und speichert Foto und Karte in deiner Samm
   alle Preise in einem Zug aus dem Preisführer von Cardmarket, unterwegs Karte für Karte über TCGdex.
 - **Kategorien** – Eigene Kategorien (z. B. „Lenas Karten“). Oben in der Kamera wählst du per
   Dropdown, in welche Kategorie die nächsten Scans kommen.
+- **Export und Import** – Über das Pfeil-Symbol auf der Wert-Kachel sicherst du die ganze Sammlung mit
+  Fotos, Kategorien und Bindern in eine Datei und holst sie auf demselben oder einem neuen Handy zurück.
+  Vor dem Import zeigt die App, was neu ist. Karten und Binder, die auf dem Handy anders sind als in der
+  Datei, ersetzt sie nur, wenn du es ausdrücklich wählst; gelöscht wird beim Import nichts.
 - **Farbwelten** – Klassik, Feuer, Wasser, Pflanze, Elektro, Psycho oder Neutral: über das Paletten-Symbol
   auf der Wert-Kachel umschalten. Die App färbt sich um und zeigt animierte Motive im Hintergrund
   (Wellen und Blasen, Flammen und Funken, Gras und Blätter, Blitze, Wellenringe, Glitzer).
@@ -73,5 +77,6 @@ Die APK liegt danach in `app/build/outputs/apk/debug/`.
 | `app/src/main/java/.../ui` | Oberfläche (Jetpack Compose, Material 3) |
 
 Die Sammlung liegt nur auf dem Gerät (App-Speicher), es gibt kein Konto und keinen eigenen Server.
+Die Exportdatei ist ein ZIP mit `sammlung.json` und den Fotos in `photos/` und `covers/`.
 
 Dies ist ein privates Fan-Projekt und steht in keiner Verbindung zu Nintendo, The Pokémon Company oder Cardmarket.

@@ -16,6 +16,10 @@ import com.zeroxion.cardscanner.data.PullRate
 import com.zeroxion.cardscanner.ui.TypeTheme
 import com.zeroxion.cardscanner.data.CollectionItem
 import com.zeroxion.cardscanner.data.CollectionStore
+import com.zeroxion.cardscanner.data.CollectionArchive
+import com.zeroxion.cardscanner.data.ImportException
+import com.zeroxion.cardscanner.data.ImportFile
+import com.zeroxion.cardscanner.data.ImportPreview
 import com.zeroxion.cardscanner.data.LoadResult
 import com.zeroxion.cardscanner.data.PullRates
 import com.zeroxion.cardscanner.data.ScanLangs
@@ -75,6 +79,17 @@ data class RefreshState(
     val done: Int = 0,
     val total: Int = 0,
 )
+
+/** Export oder Import der Sammlung. */
+sealed interface BackupState {
+    data object Idle : BackupState
+
+    /** Datei wird geschrieben, gelesen oder übernommen. */
+    data class Working(val step: String) : BackupState
+
+    /** Datei ist gelesen; der Nutzer entscheidet, ob und wie sie übernommen wird. */
+    data class Confirm(val file: ImportFile, val preview: ImportPreview) : BackupState
+}
 
 /** Wie runCatching, reicht aber den Abbruch einer Coroutine weiter, statt ihn als Fehler zu melden. */
 private inline fun <T> attempt(block: () -> T): Result<T> = try {
@@ -480,6 +495,110 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (state is ScanState.Result) runCatching { state.photo.delete() }
         if (state !is ScanState.Working) closeScan()
     }
+
+    // ---------- Export und Import ----------
+
+    private val _backup = MutableStateFlow<BackupState>(BackupState.Idle)
+    val backup: StateFlow<BackupState> = _backup
+
+    /** Ausgepackte Fotos eines Imports, bis der Nutzer zustimmt. Liegt nicht im Android-Backup. */
+    private val importDir = File(app.noBackupFilesDir, "import")
+
+    /** Schreibt die ganze Sammlung samt Kategorien, Bindern und Fotos nach [target]. */
+    fun exportTo(target: Uri) {
+        if (_backup.value != BackupState.Idle) return
+        _backup.value = BackupState.Working("Sammlung wird exportiert …")
+        val resolver = getApplication<Application>().contentResolver
+        viewModelScope.launch {
+            val result = attempt {
+                val data = store.snapshot()
+                val missing = withContext(Dispatchers.IO) {
+                    // "wt" kürzt eine vorhandene, längere Datei; nicht jeder Speicherort kennt es.
+                    val out = try {
+                        resolver.openOutputStream(target, "wt")
+                    } catch (e: java.io.FileNotFoundException) {
+                        resolver.openOutputStream(target)
+                    } ?: throw IOException("Datei konnte nicht geöffnet werden")
+                    CollectionArchive.write(out, data, System.currentTimeMillis())
+                }
+                data to missing
+            }
+            _backup.value = BackupState.Idle
+            result.onSuccess { (data, missing) ->
+                val cards = cardCount(data.items.size)
+                notify(
+                    if (missing == 0) "Export fertig: $cards gesichert."
+                    else "Export fertig: $cards gesichert, ${photoCount(missing)} nicht mehr auf dem Gerät gefunden.",
+                )
+            }.onFailure {
+                notify("Export fehlgeschlagen. Die Datei ist unvollständig – ist genug Speicher frei?")
+            }
+        }
+    }
+
+    /** Liest eine Sicherung und fragt nach, bevor sich etwas an der Sammlung ändert. */
+    fun openImport(source: Uri) {
+        if (_backup.value != BackupState.Idle) return
+        _backup.value = BackupState.Working("Datei wird gelesen …")
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val result = attempt {
+                val file = withContext(Dispatchers.IO) {
+                    importDir.deleteRecursively()
+                    val input = app.contentResolver.openInputStream(source)
+                        ?: throw IOException("Datei konnte nicht geöffnet werden")
+                    CollectionArchive.read(input, importDir, app.filesDir)
+                }
+                BackupState.Confirm(file, store.previewImport(file))
+            }
+            val confirm = result.getOrElse { e ->
+                finishImport()
+                notify((e as? ImportException)?.message ?: "Die Datei konnte nicht gelesen werden.")
+                return@launch
+            }
+            if (confirm.preview.hasNew || confirm.preview.hasConflicts) {
+                _backup.value = confirm
+            } else {
+                finishImport()
+                notify(
+                    if (confirm.file.unreadable > 0) "Nichts importiert: ${confirm.file.unreadable} Einträge sind nicht lesbar."
+                    else "Alles aus der Datei ist schon in deiner Sammlung.",
+                )
+            }
+        }
+    }
+
+    /** Übernimmt die geöffnete Sicherung. Vorhandenes wird nur mit [replace] ersetzt. */
+    fun confirmImport(replace: Boolean) {
+        val state = _backup.value as? BackupState.Confirm ?: return
+        _backup.value = BackupState.Working("Sammlung wird importiert …")
+        viewModelScope.launch {
+            val result = attempt { store.applyImport(state.file, replace) }
+            finishImport()
+            result.onSuccess { done ->
+                val replaced = if (replace) done.changedCards else 0
+                val details = listOfNotNull(
+                    "${cardCount(done.newCards)} hinzugefügt".takeIf { done.newCards > 0 },
+                    "${cardCount(replaced)} ersetzt".takeIf { replaced > 0 },
+                )
+                notify(if (details.isEmpty()) "Import fertig." else "Import fertig: ${details.joinToString(", ")}.")
+            }.onFailure { notifySaveFailed() }
+        }
+    }
+
+    fun cancelImport() {
+        if (_backup.value !is BackupState.Confirm) return
+        _backup.value = BackupState.Working("Wird abgebrochen …")
+        viewModelScope.launch { finishImport() }
+    }
+
+    private suspend fun finishImport() {
+        withContext(Dispatchers.IO) { importDir.deleteRecursively() }
+        _backup.value = BackupState.Idle
+    }
+
+    private fun cardCount(count: Int) = if (count == 1) "1 Karte" else "$count Karten"
+    private fun photoCount(count: Int) = if (count == 1) "1 Foto" else "$count Fotos"
 
     // ---------- Sammlung ----------
 
