@@ -71,12 +71,6 @@ data class RefreshState(
     val total: Int = 0,
 )
 
-/** Längste Seite des Fotos beim Lesen: die winzige Kartennummer braucht jede Zeile der Kamera. */
-private const val SCAN_SIZE = 2800
-
-/** Längste Seite des Fotos in der Sammlung. */
-private const val STORED_SIZE = 2000
-
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val store = CollectionStore(app)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -262,8 +256,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _scan.value = ScanState.Working(null, "Foto wird gespeichert …")
             val photo = try {
                 withContext(Dispatchers.IO) {
-                    if (frame == null) ImageUtils.importImage(app, source, SCAN_SIZE)
-                    else ImageUtils.importImage(app, source, SCAN_SIZE) { width, height ->
+                    if (frame == null) ImageUtils.importImage(app, source)
+                    else ImageUtils.importImage(app, source) { width, height ->
                         ScanFrame.toImageFractions(frame.box, frame.viewWidth, frame.viewHeight, width, height)
                     }
                 }
@@ -285,8 +279,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 ParsedCard(emptyList(), null, null)
             }
-            // Zum Lesen war die volle Schärfe nützlich, für die Sammlung reicht weniger.
-            withContext(Dispatchers.IO) { runCatching { ImageUtils.shrink(photo, STORED_SIZE) } }
 
             _scan.value = ScanState.Working(photo, "Karte wird gesucht …")
             val scanLang = ScanLangs.byCode(_lang.value)

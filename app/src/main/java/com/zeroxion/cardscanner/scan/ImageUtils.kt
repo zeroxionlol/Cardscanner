@@ -97,32 +97,6 @@ object ImageUtils {
         return file
     }
 
-    /** Verkleinert ein gespeichertes Foto auf höchstens [maxDim] Bildpunkte je Seite; kleinere bleiben unverändert. */
-    fun shrink(file: File, maxDim: Int) {
-        val bitmap = BitmapFactory.decodeFile(file.path) ?: return
-        val longest = maxOf(bitmap.width, bitmap.height)
-        if (longest <= maxDim) {
-            bitmap.recycle()
-            return
-        }
-        val scale = maxDim.toFloat() / longest
-        val small = Bitmap.createScaledBitmap(
-            bitmap,
-            Math.round(bitmap.width * scale).coerceAtLeast(1),
-            Math.round(bitmap.height * scale).coerceAtLeast(1),
-            true,
-        )
-        bitmap.recycle()
-        // Erst daneben schreiben und dann tauschen: das Foto wird gerade angezeigt.
-        val fresh = File(file.path + ".neu")
-        try {
-            writeJpeg(small, fresh)
-        } finally {
-            small.recycle()
-        }
-        if (!fresh.renameTo(file)) fresh.delete()
-    }
-
     private fun writeJpeg(bitmap: Bitmap, file: File) {
         try {
             FileOutputStream(file).use { out ->

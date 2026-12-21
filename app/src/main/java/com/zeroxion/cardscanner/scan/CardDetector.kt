@@ -76,6 +76,7 @@ object CardDetector {
         val horizontals = strongestLines(g.y, width, height, limitY, transposed = true)
         // In unruhigen Bildern liegt fast überall zufällig eine Kante; dort muss ein Viereck klar darüber liegen.
         val chance = maxOf(chanceSupport(g.x, limitX), chanceSupport(g.y, limitY))
+        if (chance > 0.84f) return null
         val minMean = maxOf(0.65f, minOf(chance + 0.2f, 0.92f))
         val imageArea = width.toFloat() * height
 

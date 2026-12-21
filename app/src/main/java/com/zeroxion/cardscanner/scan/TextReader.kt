@@ -66,8 +66,8 @@ object TextReader {
 
             // Auf Holo- und Glitzerkarten verschwindet die Nummer oft im Schimmer. Fehlt sie noch oder
             // widersprechen sich die Durchgänge, wird derselbe Streifen aufbereitet noch einmal gelesen:
-            // ohne Farbreflexe, mit örtlichem Kontrast und zuletzt auf helle Schrift hin.
-            for (filter in listOf(Filter.HOLO, Filter.LOCAL_DARK, Filter.LOCAL_LIGHT)) {
+            // auf helle Schrift hin, ohne Farbreflexe und zuletzt mit örtlichem Kontrast.
+            for (filter in listOf(Filter.LOCAL_LIGHT, Filter.HOLO, Filter.LOCAL_DARK)) {
                 val parsed = CardTextParser.parse(lines, bottom)
                 if (parsed.hasSetNumber && parsed.otherNumbers.isEmpty()) break
                 bottom = bottom + readBand(recognizer, card, band, factor, filter)
