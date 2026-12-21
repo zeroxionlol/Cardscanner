@@ -10,6 +10,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -66,12 +68,16 @@ private val Leaves = particles(41, 12)
 private val Sparks = particles(53, 28)
 private val Orbs = particles(67, 10)
 
+/** Standbild der Motive, wenn die gewählte Farbwelt keine Animationen zeigt. */
+private const val STILL_TIME = 0.1f
+
 private fun frac(v: Float): Float = v - floor(v)
 private fun wave(t: Float, cycles: Int, phase: Float = 0f): Float = sin(TWO_PI * (t * cycles + phase))
 
-/** Zeitwert 0…1, der alle 24 Sekunden von vorn beginnt. */
+/** Zeitwert 0…1, der alle 24 Sekunden von vorn beginnt; in ruhigen Farbwelten steht er still. */
 @Composable
 fun rememberArtTime(): State<Float> {
+    if (!LocalTypeTheme.current.animated) return remember { mutableFloatStateOf(STILL_TIME) }
     val transition = rememberInfiniteTransition(label = "typeArt")
     return transition.animateFloat(
         initialValue = 0f,
@@ -100,6 +106,7 @@ fun DrawScope.drawTypeArt(theme: TypeTheme, t: Float, scale: Float = 1f) {
         TypeTheme.ELECTRIC -> drawElectric(t, u)
         TypeTheme.PSYCHIC -> drawPsychic(t, u)
         TypeTheme.CLASSIC -> drawSparkles(t, u, theme.glows)
+        TypeTheme.NEUTRAL -> Unit // bewusst ohne Motive
     }
 }
 

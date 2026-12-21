@@ -26,9 +26,10 @@ zeigt den aktuellen Cardmarket-Preis und speichert Foto und Karte in deiner Samm
   Fotos, Kategorien und Bindern in eine Datei und holst sie auf demselben oder einem neuen Handy zurück.
   Vor dem Import zeigt die App, was neu ist. Karten und Binder, die auf dem Handy anders sind als in der
   Datei, ersetzt sie nur, wenn du es ausdrücklich wählst; gelöscht wird beim Import nichts.
-- **Farbwelten** – Klassik, Feuer, Wasser, Pflanze, Elektro oder Psycho: über das Paletten-Symbol
+- **Farbwelten** – Klassik, Feuer, Wasser, Pflanze, Elektro, Psycho oder Neutral: über das Paletten-Symbol
   auf der Wert-Kachel umschalten. Die App färbt sich um und zeigt animierte Motive im Hintergrund
   (Wellen und Blasen, Flammen und Funken, Gras und Blätter, Blitze, Wellenringe, Glitzer).
+  Neutral ist die ruhige Variante: Grautöne, keine Motive, keine Animationen.
 - **Binder** – Binder mit eigenem Coverfoto aus der Galerie und 2 × 2, 3 × 3 oder 4 × 3 Taschen
   pro Seite. Eine leere Tasche antippen und eine Karte aus der Sammlung einstecken; lange drücken
   zum Verschieben, Seiten hinzufügen und entfernen.
