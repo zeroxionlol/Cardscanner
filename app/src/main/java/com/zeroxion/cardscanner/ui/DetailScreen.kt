@@ -59,9 +59,6 @@ import com.zeroxion.cardscanner.PullRateState
 import com.zeroxion.cardscanner.data.CardInfo
 import com.zeroxion.cardscanner.data.CollectionItem
 import com.zeroxion.cardscanner.data.Prices
-import com.zeroxion.cardscanner.data.VARIANT_HOLO
-import com.zeroxion.cardscanner.data.VARIANT_NORMAL
-import java.io.File
 import java.net.URLEncoder
 
 fun cardmarketUrl(card: CardInfo): String =
@@ -84,7 +81,7 @@ fun DetailScreen(
     val context = LocalContext.current
     val refreshingUid by vm.refreshingOne.collectAsStateWithLifecycle()
     val groups by vm.groups.collectAsStateWithLifecycle()
-    val photo = remember(item.photoPath) { item.photoPath?.let { File(it) }?.takeIf { it.exists() } }
+    val photo = rememberPhoto(item.photoPath)
     var showPhoto by remember(item.uid) { mutableStateOf(photo != null) }
     var confirmDelete by remember { mutableStateOf(false) }
     val card = item.card
@@ -184,32 +181,7 @@ fun DetailScreen(
 
             if (card.hasNormal && card.hasHolo) {
                 Spacer(Modifier.height(14.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "Variante",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    FilterChip(
-                        selected = item.variant == VARIANT_NORMAL,
-                        onClick = { vm.setVariant(item.uid, VARIANT_NORMAL) },
-                        label = { Text("Normal") },
-                        shape = RoundedCornerShape(50),
-                        colors = glassChipColors(),
-                        border = glassChipBorder(item.variant == VARIANT_NORMAL),
-                    )
-                    FilterChip(
-                        selected = item.variant == VARIANT_HOLO,
-                        onClick = { vm.setVariant(item.uid, VARIANT_HOLO) },
-                        label = { Text("Holo / Reverse") },
-                        shape = RoundedCornerShape(50),
-                        colors = glassChipColors(),
-                        border = glassChipBorder(item.variant == VARIANT_HOLO),
-                    )
-                }
+                VariantPicker(selected = item.variant, onSelect = { vm.setVariant(item.uid, it) })
             }
 
             Spacer(Modifier.height(14.dp))
@@ -242,7 +214,7 @@ fun DetailScreen(
                     )
                 }
                 FilledTonalIconButton(
-                    onClick = { vm.setQuantity(item.uid, item.quantity - 1) },
+                    onClick = { vm.changeQuantity(item.uid, -1) },
                     enabled = item.quantity > 1,
                 ) {
                     Icon(Icons.Rounded.Remove, contentDescription = "Weniger")
@@ -252,7 +224,7 @@ fun DetailScreen(
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(horizontal = 14.dp),
                 )
-                FilledTonalIconButton(onClick = { vm.setQuantity(item.uid, item.quantity + 1) }) {
+                FilledTonalIconButton(onClick = { vm.changeQuantity(item.uid, +1) }) {
                     Icon(Icons.Rounded.Add, contentDescription = "Mehr")
                 }
             }

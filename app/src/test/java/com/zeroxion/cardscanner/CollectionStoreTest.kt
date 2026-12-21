@@ -1,19 +1,24 @@
 package com.zeroxion.cardscanner
 
+import com.zeroxion.cardscanner.data.BinderLayout
 import com.zeroxion.cardscanner.data.CardInfo
 import com.zeroxion.cardscanner.data.CardmarketPriceGuide
 import com.zeroxion.cardscanner.data.CollectionItem
 import com.zeroxion.cardscanner.data.CollectionStore
+import com.zeroxion.cardscanner.data.LoadResult
 import com.zeroxion.cardscanner.data.Prices
 import com.zeroxion.cardscanner.data.VARIANT_NORMAL
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
 
 /** Eigene Sets: anlegen, Karten zuordnen, umbenennen, löschen – und alles übersteht einen Neustart. */
 @RunWith(RobolectricTestRunner::class)
@@ -99,5 +104,80 @@ class CollectionStoreTest {
             assertNull(items.getValue(untouched).card.priceUpdated)
             assertEquals(1L, items.getValue(untouched).refreshedAt)
         }
+    }
+
+    /** Beschädigte Sammlung: die Sicherung springt ein, und nichts wird überschrieben. */
+    @Test
+    fun damagedCollectionIsRestoredFromBackup() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val store = CollectionStore(context)
+        store.add(item("a"))
+        store.add(item("b"))
+        store.update("a") { it.copy(quantity = 3) } // ab jetzt enthält die Sicherung a und b
+        File(context.filesDir, "collection.json").writeText("[{\"uid\":\"a\",")
+
+        val reopened = CollectionStore(context)
+        assertEquals(LoadResult.RESTORED, reopened.load())
+        assertEquals(setOf("a", "b"), reopened.items.value.map { it.uid }.toSet())
+
+        reopened.add(item("c"))
+        val again = CollectionStore(context)
+        assertEquals(LoadResult.OK, again.load())
+        assertEquals(setOf("a", "b", "c"), again.items.value.map { it.uid }.toSet())
+    }
+
+    /** Ohne lesbare Sicherung bleibt die defekte Datei liegen, und die Binder behalten ihre Karten. */
+    @Test
+    fun unreadableCollectionIsKeptForRescue() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val store = CollectionStore(context)
+        store.add(item("a"))
+        val binder = store.addBinder("Binder", null, BinderLayout.default)
+        store.setBinderSlot(binder.id, 0, "a")
+        val file = File(context.filesDir, "collection.json")
+        File(file.path + ".bak").delete()
+        file.writeText("kaputt")
+
+        val reopened = CollectionStore(context)
+        assertEquals(LoadResult.LOST, reopened.load())
+        assertEquals("a", reopened.binders.value.single().slots[0])
+        reopened.add(item("neu"))
+
+        val kept = context.filesDir.listFiles().orEmpty().filter { it.name.startsWith("collection.json.defekt-") }
+        assertEquals("kaputt", kept.single().readText())
+        assertEquals(listOf("neu"), reopened.items.value.map { it.uid })
+    }
+
+    /** Eine Änderung vor dem Laden darf die gespeicherte Sammlung nicht überschreiben. */
+    @Test
+    fun changeBeforeLoadKeepsTheCollection() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        CollectionStore(context).add(item("a"))
+
+        val reopened = CollectionStore(context)
+        reopened.add(item("b"))
+        assertEquals(listOf("b", "a"), reopened.items.value.map { it.uid })
+    }
+
+    /** Teilen sich zwei Einträge ein Foto, bleibt es bis zum letzten erhalten. */
+    @Test
+    fun sharedPhotoIsDeletedWithTheLastCard() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val photo = File(context.filesDir, "shared.jpg").apply { writeText("x") }
+        val store = CollectionStore(context)
+        store.add(item("a").copy(photoPath = photo.path))
+        store.add(item("b").copy(photoPath = photo.path))
+
+        store.remove("a")
+        assertTrue(photo.exists())
+        store.remove("b")
+        assertFalse(photo.exists())
+    }
+
+    @Test
+    fun searchMatchesNameSetAndNumber() {
+        val card = item("a")
+        listOf("", "  ", "glurak", "FLAMMEN", " 125 ").forEach { assertTrue("„$it“", card.matches(it)) }
+        assertFalse(card.matches("pikachu"))
     }
 }
