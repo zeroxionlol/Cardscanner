@@ -29,6 +29,23 @@ class CardArtTest {
         assertTrue("fremd: $others", others.all { it < same - 0.2f })
     }
 
+    /** Holofolie und Hülle: fast weiße Schleier quer über der Karte verdecken Hell und Dunkel, nicht den Farbton. */
+    @Test
+    fun whiteGlareDoesNotHideThePicture() {
+        val pixels = card(480, 670, 1)
+        for (i in pixels.indices) {
+            val x = i % 480
+            val y = i / 480
+            val veil = (0.7f + 0.25f * sin(x / 60f + y / 45f)).coerceIn(0f, 1f)
+            fun mix(shift: Int) = (((pixels[i] shr shift) and 0xFF) * (1 - veil) + 235 * veil).toInt() shl shift
+            pixels[i] = (0xFF shl 24) or mix(16) or mix(8) or mix(0)
+        }
+        val photo = CardArt.of(pixels, 480, 670)!!
+        val same = photo.similarity(CardArt.of(card(245, 337, 1), 245, 337)!!)
+        val others = listOf(0, 2, 3).map { photo.similarity(CardArt.of(card(245, 337, it), 245, 337)!!) }
+        assertTrue("gleich: $same, fremd: $others", same > 0.6f && others.all { it < same - 0.2f })
+    }
+
     @Test
     fun tooSmallImages() {
         assertNull(CardArt.of(IntArray(100), 10, 10))
