@@ -80,7 +80,18 @@ object CardTextParser {
     private val asianStage =
         Regex("""たね|[12１２]\s*進化|기본|[12]\s*진화|基礎|基础|[12一二]\s*[階阶]\s*[進进]化""")
     private val evolves =
-        Regex("""(?i)^\s*(entwickelt sich|evolves from|weiterentwicklung|évolution d|evolution d)""")
+        Regex("""(?i)^\s*(entwickelt\s*sich|evolves\s*from|weiterentwicklung|évolution d|evolution d)""")
+    /** "Entwickelt sich aus Mew-V": bei VMAX und VSTAR steht hier in klarer Schrift derselbe Name noch einmal. */
+    private val evolvesFromV =
+        Regex("""^\W*(?i:entwickelt\s*sich\s*aus|evolves\s*from|[ée]volution\s*de)\s*(\p{L}.*?)[\s-]*V\s*$""")
+    /** Das schräge Logo klebt beim Lesen oft am Namen: "MewVMAX", verlesen "MewVAaY". */
+    private val gluedLogo = Regex("""^(\p{Lu}[\p{L}'’.-]*\p{Ll})(V[A-Za-z]{0,5})$""")
+    private val logos = listOf("VMAX", "VSTAR", "V")
+    /** Logos der Kampfstile und der Dynamax-Aufdruck: groß gedruckt, aber nie der Name der Karte. */
+    private val badges = listOf(
+        "fusionsangriff", "fusions", "angriff", "fokussierterangriff", "fokussierter", "fließenderangriff", "fließender",
+        "fusionstrike", "singlestrike", "rapidstrike", "strike", "dynamax", "gigadynamax",
+    )
     private val spaces = Regex("""\s+""")
     private val idPattern = Regex("""^([A-Z]*)0*(\d+)$""")
     private val labels = setOf(
@@ -188,14 +199,56 @@ object CardTextParser {
 
         val topZone = usable.filter { it.centerY <= minTop + span * 0.25 }
         val pool = topZone.ifEmpty { usable }
-        val names = pool
+        val printed = pool
             .sortedByDescending { it.height }
-            .map { cleanName(it.text) }
+            .map { repairLogo(cleanName(it.text)) }
             .filter { name -> name.count { it.isLetter() } >= minLetters(name) }
-            .distinct()
-            .take(3)
+        // Nur wenn sonst nichts lesbar war, darf ein Kampfstil-Logo als Name gelten.
+        val real = printed.filterNot { isBadge(it) }.ifEmpty { printed }
+        val names = withEvolutionHint(real, pool).distinct().take(3)
 
         return ParsedCard(names, localId, total, setCode, dexId, readHitPoints(topZone), otherNumbers)
+    }
+
+    /**
+     * Ergänzt den Namen aus der Zeile "Entwickelt sich aus Mew-V". Sie ist schlicht gedruckt und oft
+     * noch lesbar, wenn der große Name im Glitzer untergeht.
+     */
+    private fun withEvolutionHint(names: List<String>, pool: List<OcrLine>): List<String> {
+        val base = pool.firstNotNullOfOrNull { evolvesFromV.find(it.text.trim()) }
+            ?.groupValues?.get(1)?.let { cleanName(it) }
+            ?.takeIf { it.length >= minLetters(it) } ?: return names
+        if (names.any { it.startsWith("$base ", ignoreCase = true) }) return names
+        val star = names.any { it.endsWith(" VSTAR") } || pool.any { it.text.contains("VSTAR", ignoreCase = true) }
+        return listOf("$base ${if (star) "VSTAR" else "VMAX"}") + names
+    }
+
+    private fun isBadge(name: String): Boolean {
+        val word = name.lowercase().filter { it.isLetter() }
+        return badges.any { levenshtein(word, it) <= it.length / 6 }
+    }
+
+    /**
+     * Trennt das V-, VMAX- oder VSTAR-Logo vom Namen und berichtigt es: "VAX MewVAaY" wird zu "Mew VMAX".
+     * Das kleine Abzeichen links neben dem Namen fällt weg, wenn das Logo auch dahinter steht.
+     */
+    private fun repairLogo(name: String): String {
+        val words = name.split(' ').filter { it.isNotEmpty() }.flatMap { word ->
+            val glued = gluedLogo.find(word)
+            val logo = glued?.let { logoOf(it.groupValues[2]) }
+            if (glued != null && logo != null) listOf(glued.groupValues[1], logo)
+            else listOf(if (word.length > 2) logoOf(word, strict = true) ?: word else word)
+        }
+        return if (words.size > 2 && words.first() in logos && words.last() in logos) words.drop(1).joinToString(" ")
+        else words.joinToString(" ")
+    }
+
+    /** Das Logo, dem [text] am ähnlichsten sieht, oder null. [strict]: höchstens ein falscher Buchstabe. */
+    private fun logoOf(text: String, strict: Boolean = false): String? {
+        if (!text.startsWith('V') || (strict && text.any { it.isLowerCase() })) return null
+        val upper = text.uppercase()
+        val best = (if (strict) logos.dropLast(1) else logos).minByOrNull { levenshtein(upper, it) } ?: return null
+        return best.takeIf { levenshtein(upper, it) <= if (strict) 1 else 2 }
     }
 
     /** Kraftpunkte aus der Kopfzeile: immer ein Vielfaches von 10. */

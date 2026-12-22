@@ -222,8 +222,8 @@ class CardTextParserTest {
         )
         assertNull(parsed.localId)
         assertNull(parsed.setCode)
-        assertEquals("VMAX Mew VMAX", parsed.names.first())
-        assertEquals(listOf("Mew", "VMAX Mew VMAX"), CardTextParser.searchTerms(parsed.names.first()))
+        assertEquals("Mew VMAX", parsed.names.first())
+        assertEquals(listOf("Mew", "Mew VMAX"), CardTextParser.searchTerms(parsed.names.first()))
     }
 
     @Test
@@ -307,5 +307,49 @@ class CardTextParserTest {
         assertEquals(listOf("Giu", "rak"), CardTextParser.fragments("Giurak ex"))
         assertEquals(listOf("Koko", "owei"), CardTextParser.fragments("Alola-Kokoowei"))
         assertTrue(CardTextParser.fragments("Evoli").isEmpty())
+    }
+
+    /** Scan vom Handy (Build 67): Glitzer im Logo, dazu das große Logo "Fusionsangriff" – gefunden wurde die Energie. */
+    @Test
+    fun misreadLogoIsNotPartOfTheName() {
+        val head = listOf(
+            OcrLine("VAX MewVAaY", 100, 170, 60, 650),
+            OcrLine("KP310", 90, 170, 980, 1220),
+            OcrLine("FUSIONS-", 220, 280, 900, 1260),
+            OcrLine("ANGRIFF", 270, 300, 1080, 1260),
+            OcrLine("Dynamax", 270, 300, 240, 440),
+        )
+        val rest = listOf(OcrLine("Cross-Fusionsangriff", 1190, 1250, 460, 1000), OcrLine("Schwäche x2", 1650, 1680, 100, 400))
+        val parsed = CardTextParser.parse(head + rest)
+        assertEquals(listOf("Mew VMAX"), parsed.names)
+        assertEquals(310, parsed.hp)
+        assertNull(parsed.localId)
+
+        // Name ganz unlesbar: die Zeile darunter nennt ihn noch einmal.
+        val evolves = OcrLine("Entwickeltsichaus Mew-V", 215, 245, 230, 600)
+        val hinted = CardTextParser.parse(listOf(OcrLine("NevVNAK", 100, 170, 60, 650), evolves) + head.drop(1) + rest)
+        assertEquals("Mew VMAX", hinted.names.first())
+        assertEquals(listOf("Mew VMAX"), CardTextParser.parse(head + evolves + rest).names)
+    }
+
+    @Test
+    fun logosAreSeparatedButNamesStayIntact() {
+        fun name(text: String) =
+            CardTextParser.parse(listOf(OcrLine(text, 100, 170), OcrLine("Schwäche x2", 1650, 1680))).names.firstOrNull()
+        assertEquals("Mew V", name("MewV"))
+        assertEquals("Arceus VSTAR", name("ArceusVSTAR"))
+        assertEquals("Glurak VMAX", name("Glurak VMAX"))
+        for (plain in listOf("Vulpix", "Voltobal", "Vaporeon", "VULPIX", "Glurak ex", "Mr. Mime", "Kapu-Riki", "Fusionsangriff-Energie", "Team Rockets Mewtu"))
+            assertEquals(plain, name(plain))
+        // Steht nur das Logo da, bleibt es als Suchbegriff erhalten.
+        assertEquals("Fusionsangriff", name("Fusionsangriff"))
+    }
+
+    @Test
+    fun ordinaryEvolutionLineIsNotTheName() {
+        val parsed = CardTextParser.parse(
+            listOf(OcrLine("Glutexo", 100, 170), OcrLine("Entwickelt sich aus Glumanda", 200, 230), OcrLine("Schwäche x2", 1650, 1680)),
+        )
+        assertEquals(listOf("Glutexo"), parsed.names)
     }
 }
