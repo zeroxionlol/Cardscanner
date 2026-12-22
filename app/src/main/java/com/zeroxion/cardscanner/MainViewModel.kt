@@ -467,7 +467,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val group = store.groups.value.firstOrNull { it.id == _scanGroupId.value }
         val item = CollectionItem(
             uid = UUID.randomUUID().toString(),
-            card = card,
+            card = card.copy(reprintOf = null),
             photoPath = state.photo.absolutePath,
             variant = variant,
             quantity = 1,
