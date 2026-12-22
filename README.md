@@ -14,7 +14,7 @@ zeigt den aktuellen Cardmarket-Preis und speichert Foto und Karte in deiner Samm
 - **Zuordnung** – Aus Nummer, Setgröße oder Set-Kürzel und Name wird die Karte gesucht; die
   Pokédex-Nummer (`Nr. 0103`) hilft, wenn der Name nicht passt. Fehlt eine neue Karte in der
   deutschen Datenbank, wird der englische Eintrag genommen. Bei mehreren Treffern wählst du aus
-  (etwa zwischen Original und Jubiläums-Nachdruck mit Stempel); findet die App nichts, kannst du
+  (beim Jubiläums-Nachdruck fragt die App direkt nach dem 30-Jahre-Logo); findet die App nichts, kannst du
   nach dem Namen suchen.
 - **Bildvergleich** – Ist die Nummer nicht lesbar, vergleicht die App das Motiv auf dem Foto mit den
   Bildern gleichnamiger Karten. Dafür lädt sie höchstens 40 kleine Kartenbilder; dein Foto bleibt

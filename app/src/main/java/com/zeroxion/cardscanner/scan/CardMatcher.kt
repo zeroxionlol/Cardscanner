@@ -266,7 +266,7 @@ object CardMatcher {
                 score + if (setTotal != null && card.officialCount == setTotal) 3 else 0
             }
             .map { it.first }
-        val twins = loaded.filter { it.first.id in reprintOf }.map { it.first }
-        main.flatMap { card -> listOf(card) + twins.filter { reprintOf[it.id] == card.id } }
+        val twins = loaded.mapNotNull { (card, _) -> reprintOf[card.id]?.let { card.copy(reprintOf = it) } }
+        main.flatMap { card -> listOf(card) + twins.filter { it.reprintOf == card.id } }
     }
 }

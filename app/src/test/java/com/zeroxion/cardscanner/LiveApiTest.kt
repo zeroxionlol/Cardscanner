@@ -189,6 +189,7 @@ class LiveApiTest {
         println("LIVE reprint: ${mew.map { it.id + " " + it.name + " " + it.setName }}")
         assertEquals("swsh8-114", mew[0].id)
         assertEquals("30th-c-026", mew[1].id)
+        assertEquals("swsh8-114", mew[1].reprintOf)
 
         // Gleicher Name, andere Karte: kein Nachdruck als Vorschlag (die Sammlung enthält ein altes Pikachu).
         val pikachu = CardMatcher.find(ParsedCard(listOf("Pikachu"), "025", 165), "de")
