@@ -13,16 +13,65 @@ fun interface ArtComparer {
  * Reines Kotlin, damit es testbar ist.
  */
 class CardArt private constructor(private val cells: FloatArray) {
+    private val tint = arrayOf(localTint(1), localTint(2))
 
     /**
      * Ähnlichkeit zweier Abdrücke. Verglichen wird der Verlauf, nicht die absolute Helligkeit oder
      * Farbe: das Raumlicht verschiebt jeden Farbkanal für sich. Das Bildfenster zählt neben der
      * ganzen Karte noch einmal extra, weil der Rahmen bei Karten desselben Typs gleich aussieht.
+     *
+     * Holofolie und Hüllen legen helle, farblose Schleier über das Foto; darunter bleibt nur der
+     * Farbton erkennbar. Er wird deshalb getrennt verglichen, und das bessere Ergebnis zählt.
      */
     fun similarity(other: CardArt): Float {
         val whole = correlation(other, 0, ROWS, 0, COLUMNS)
         val picture = correlation(other, PICTURE_TOP, PICTURE_BOTTOM, 1, COLUMNS - 1)
-        return ((whole + picture) / 2f).coerceIn(0f, 1f)
+        val tinted = (tintCorrelation(other, 0, ROWS) + tintCorrelation(other, PICTURE_TOP, PICTURE_BOTTOM)) / 2f
+        return maxOf((whole + picture) / 2f, tinted).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Farbton je Feld (Rot minus Kanal [channel]) im Vergleich zu den Nachbarfeldern. Weißer Glanz hebt
+     * sich in der Differenz auf, und großflächige Farbstiche verschwinden im Vergleich mit der Umgebung.
+     */
+    private fun localTint(channel: Int): FloatArray {
+        val difference = FloatArray(COLUMNS * ROWS) { cells[it * 3] - cells[it * 3 + channel] }
+        val mean = blurred(difference)
+        val deviation = FloatArray(difference.size) { difference[it] - mean[it] }
+        val variance = blurred(FloatArray(difference.size) { deviation[it] * deviation[it] })
+        // Der feste Anteil verhindert, dass auf fast farblosen Flächen das Rauschen verstärkt wird.
+        return FloatArray(difference.size) { deviation[it] / (sqrt(variance[it]) + 4f) }
+    }
+
+    private fun blurred(values: FloatArray) = FloatArray(values.size) { i ->
+        var sum = 0f
+        var count = 0
+        for (y in maxOf(0, i / COLUMNS - TINT_REACH)..minOf(ROWS - 1, i / COLUMNS + TINT_REACH)) {
+            for (x in maxOf(0, i % COLUMNS - TINT_REACH)..minOf(COLUMNS - 1, i % COLUMNS + TINT_REACH)) {
+                sum += values[y * COLUMNS + x]
+                count++
+            }
+        }
+        sum / count
+    }
+
+    private fun tintCorrelation(other: CardArt, top: Int, bottom: Int): Float {
+        var total = 0f
+        for (k in tint.indices) {
+            var product = 0f
+            var squareA = 0f
+            var squareB = 0f
+            for (i in top * COLUMNS until bottom * COLUMNS) {
+                val a = tint[k][i]
+                val b = other.tint[k][i]
+                product += a * b
+                squareA += a * a
+                squareB += b * b
+            }
+            val scale = sqrt(squareA * squareB)
+            if (scale > 1f) total += product / scale
+        }
+        return total / tint.size
     }
 
     private fun correlation(other: CardArt, top: Int, bottom: Int, left: Int, right: Int): Float {
@@ -58,6 +107,7 @@ class CardArt private constructor(private val cells: FloatArray) {
         const val ROWS = 22
         private const val PICTURE_TOP = 2
         private const val PICTURE_BOTTOM = 11
+        private const val TINT_REACH = 3
 
         private fun index(x: Int, y: Int, channel: Int) = (y * COLUMNS + x) * 3 + channel
 
