@@ -139,14 +139,7 @@ class CardViewTest {
                 OcrLine("Schwäche x2", 1650, 1680, 100, 400),
             ),
         )
-        val pixels = mewScan.joinToString("").chunked(6).map { it.toInt(16) or (0xFF shl 24) }.toIntArray()
-        val own = CardArt.of(pixels, 16, 22)!!
-        val reader = ArtComparer { file ->
-            val image = BitmapFactory.decodeByteArray(file, 0, file.size) ?: return@ArtComparer null
-            val other = IntArray(image.width * image.height)
-            image.getPixels(other, 0, image.width, 0, 0, image.width, image.height)
-            CardArt.of(other, image.width, image.height)?.let { own.similarity(it) }
-        }
+        val reader = comparerOf(mewScan)
         for (brief in TcgDexApi.searchByNameAndHp("de", "Mew", 310)) {
             val similarity = brief.imageUrl?.let { TcgDexApi.smallImage(it) }?.let { reader.similarity(it) }
             println("LIVE mew ${brief.id} ${brief.name}: aehnlich=$similarity")
@@ -158,6 +151,70 @@ class CardViewTest {
         assertTrue(textOnly.take(3).all { it.name.contains("Mew") && it.name.contains("VMAX") })
         assertEquals(setOf("swsh8-114", "30th-c-026"), found.take(2).map { it.id }.toSet())
     }
+
+    /**
+     * Zweiter Scan derselben Karte (Build 72): Name gar nicht gelesen, nur Attacken und KP. Die Attacken
+     * allein führen zu fünf Karten, das Motiv entscheidet.
+     */
+    @Test
+    fun matcherFindsMewByItsAttacks() = runBlocking {
+        assumeTrue(System.getenv("LIVE_API") == "1")
+        val parsed = CardTextParser.parse(
+            listOf(
+                OcrLine("Entwickeitsich als Mel", 215, 245, 230, 600),
+                OcrLine("KP310", 90, 170, 980, 1220),
+                OcrLine("Cross-Fusionsangriff", 1190, 1250, 460, 1000),
+                OcrLine("Dyna-Wunder", 1400, 1458, 460, 900),
+                OcrLine("Schwäche x2", 1600, 1630, 100, 400),
+                OcrLine("VMAX-Regel", 1720, 1750, 500, 900),
+            ),
+        )
+        for (attacks in listOf(parsed.attacks, listOf("Cross-Fusionsangriff"), listOf("Dyna-Wunder"))) {
+            val found = CardMatcher.find(parsed.copy(attacks = attacks), "de", comparerOf(secondMewScan))
+            println("LIVE mew Attacken $attacks: ${found.map { it.id + " " + it.name }}")
+            assertEquals(listOf("swsh8-114", "30th-c-026"), found.take(2).map { it.id })
+            assertEquals("swsh8-114", found[1].reprintOf)
+        }
+        // Von Hand gesucht: auch dann lässt sich nach dem Logo fragen.
+        assertEquals("30th-c-026", CardMatcher.stampedReprint(TcgDexApi.card("de", "swsh8-114")!!)?.id)
+    }
+
+    /** Vergleicher für ein Foto, das als Farbraster (16 × 22 Felder) vorliegt. */
+    private fun comparerOf(raster: List<String>): ArtComparer {
+        val pixels = raster.joinToString("").chunked(6).map { it.toInt(16) or (0xFF shl 24) }.toIntArray()
+        val own = CardArt.of(pixels, 16, 22)!!
+        return ArtComparer { file ->
+            val image = BitmapFactory.decodeByteArray(file, 0, file.size) ?: return@ArtComparer null
+            val other = IntArray(image.width * image.height)
+            image.getPixels(other, 0, image.width, 0, 0, image.width, image.height)
+            CardArt.of(other, image.width, image.height)?.let { own.similarity(it) }
+        }
+    }
+
+    private val secondMewScan = listOf(
+        "5c564777725c76644d8a846e928c72838673888472a287629f7c64a3806a9e705994674f835a558556549163609d7970",
+        "7c755591846d888469726d54857b627d6853967a60887b5d988a718c7861a1623a9f755696806998806f7d635b8c6767",
+        "6e635688766b9c8a71a28565a184639a7f5b9f895e937b519187628d7d6493725191755993735c976f67916b5f966764",
+        "8475629f8667a9804aa2693c9b66348965349060258b570c7f5814835d388b5f447c594e8d6d5c977865996f5aa4756a",
+        "806c5b807565896e578d6546906a3d8e6b3a8d6637845b25764e188c593c8f60489361469a6e4f977354a56d569c6660",
+        "7b746a8b7869916f5b9370558b653a8d633690683b886545875f46785c549465519461459f6644a4704da6775d90615d",
+        "80756d89695b926650a05f2f884e0d7b4511724c245e3a26815e50795e5b986b56956851896753a875548f72688e655f",
+        "86726a88675e814c379b6448834f1d6d3e175f3d1d5b3d2d744f42976d5a976f5c72656687786eab7a59867c79926d66",
+        "7e6b68785a58704c38895338824f30683309603a15784c2a6948377d5445936d5c997663a07a629d7c668d8783886b67",
+        "776567634c56603f3769442c875e4d6d402c7c5143815a4b9175698249358e523e874e316d463178605a8c827c96887f",
+        "6d6268543f4f513f455a3d2a835f4e805b518662577e4b3688675a7e4c388b553e895a3d7b563e84635d867775928879",
+        "665f6a473b543b344a45302b583f2942454c8060558b7063856251875f4b946a517952378c6526a1723dae84319a866b",
+        "756b6c44415a2e2d442e282f372f252a2e3549454a8a77658e7b6d927c6e815e4a5e41388a6035b87e05ba8620a48d73",
+        "766d686964674c3e446c54497157487156496f554a7a55417155486c5850614937614d4b7e5e539d713ba88c63c6a16e",
+        "7067625d514c635a514040482b26275a493f64524663554a6c59486e5c4c63534565575276605aaa8366c9996edeb677",
+        "665e5c514b497264596d5f537163556b5e52635e56605953655b52826f5c886b52916e52917764977157d2985df1c166",
+        "543d2a3b2e30392e2c41352a3d352c5f554f5f4b3f5a504a5a525361555391765f9e633ead632d805e38c29352f8da3b",
+        "4b321a473a3a4d3d394d372e453d344e463d4f473f4d453e554c4357463e6a50408e7a65a370489b6f3fbc9143fbeba3",
+        "4c311a413833443b345440375f4639493b324b4036433a334b3c335e41366241326d5645857157a57539daae53fae2a8",
+        "43311d322c292e2926372e2736281a3e2e20412b19412f23442e234c31264d342c432e2544362b534637987f60dba684",
+        "4a3120372f2f2d28272d2825251b18291e1a4034294b3b2e513f3543312f64564f695a51685b516a5c55896f58a37862",
+        "54361b563b2d573b2c5236274b2c1d5034205d432a5c442a6048305f4a33614c34624c3564575363514e6a544a887666",
+    )
 
     private val mewScan = listOf(
         "382d284a403b4b38355e5755696761575b5d5f6365776b638876759b87869e78759365608a687796687ca27688b18d96",

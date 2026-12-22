@@ -52,6 +52,31 @@ object CardMatcher {
 
     private fun setIdOf(cardId: String): String = cardId.substringBeforeLast('-')
 
+    /** Alle Karten der Sammlungen mit Jubiläums-Logo, samt der Sprache, in der sie gefunden wurden. */
+    private suspend fun reprintPool(lang: String): List<Pair<CardBrief, String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            stampedReprintSets.flatMap { setId ->
+                TcgDexApi.setCards(lang, setId).map { it to lang } +
+                    if (lang != "en") TcgDexApi.setCards("en", setId).map { it to "en" } else emptyList()
+            }.distinctBy { it.first.id }
+        }.getOrDefault(emptyList())
+    }
+
+    /** Der Nachdruck aus [pool]. Gleicher Name genügt nicht ("Pikachu" gibt es hundertfach): es muss dieselbe Karte sein. */
+    private suspend fun twinOf(id: String, name: String, pool: List<Pair<CardBrief, String>>): Pair<CardBrief, String>? =
+        pool.filter { CardTextParser.similarity(it.first.name, name) >= 0.99 }
+            .firstOrNull { (candidate, _) ->
+                withContext(Dispatchers.IO) { runCatching { TcgDexApi.samePrint(candidate.id, id) }.getOrDefault(false) }
+            }
+
+    /** Nachdruck mit Jubiläums-Logo zu einer von Hand gewählten Karte, oder null. */
+    suspend fun stampedReprint(card: CardInfo): CardInfo? {
+        if (ScanLangs.isAsian(card.lang) || card.setId in stampedReprintSets) return null
+        val (brief, foundIn) = twinOf(card.id, card.name, reprintPool(card.lang)) ?: return null
+        return withContext(Dispatchers.IO) { runCatching { TcgDexApi.card(foundIn, brief.id) }.getOrNull() }
+            ?.copy(reprintOf = card.id)
+    }
+
     /** Beste Treffer zuerst, höchstens acht (plus gestempelte Nachdrucke direkt hinter ihrem Original).
      *
      * @param art vergleicht das fotografierte Motiv mit Datenbankbildern; entscheidet, wenn der Text nicht reicht
@@ -186,15 +211,28 @@ object CardMatcher {
             }
         }
 
+        // 5) Attacken: auf Holokarten oft das Einzige, was noch lesbar ist. Zwei passende Attacken wiegen
+        // so viel wie Name und Nummer zusammen, eine einzelne teilen sich viele Karten.
+        if (parsed.attacks.isNotEmpty() && scored.values.none { it.score >= 78 }) {
+            val hits = parsed.attacks.map { attack ->
+                async(Dispatchers.IO) { runCatching { TcgDexApi.searchByAttack(lang, attack) }.getOrDefault(emptyList()) }
+            }.awaitAll()
+            val counts = hits.flatMap { found -> found.map { it.id }.distinct() }.groupingBy { it }.eachCount()
+            for (brief in hits.flatten().asReversed().distinctBy { it.id }) {
+                val count = counts.getValue(brief.id)
+                val old = scored[brief.id]?.score
+                offer(brief, if (old != null) old + 15 * count else 20 + 20 * count + nameBonus(brief.name, parsed.names))
+            }
+        }
+
         // Ohne sichere Nummer bleiben oft Dutzende gleichnamige Karten: KP und Motiv entscheiden.
         val top = scored.values.sortedByDescending { it.score }
         val unsure = top.size > 1 && (top[0].score < 90 || top[1].score > top[0].score - 5)
         if (unsure) {
             val bonus = HashMap<String, Int>()
             val hp = parsed.hp
-            val name = parsed.names.firstOrNull()
-            if (hp != null && name != null && top[0].score < 78) {
-                val term = CardTextParser.searchTerms(top[0].brief.name).firstOrNull() ?: name
+            if (hp != null && top[0].score < 78) {
+                val term = CardTextParser.searchTerms(top[0].brief.name).firstOrNull() ?: top[0].brief.name
                 withContext(Dispatchers.IO) {
                     runCatching { TcgDexApi.searchByNameAndHp(top[0].lang, term, hp) }.getOrDefault(emptyList())
                 }.forEach { bonus[it.id] = 8 }
@@ -225,27 +263,14 @@ object CardMatcher {
 
         val ranked = scored.values.sortedByDescending { it.score }.take(8)
 
-        // 5) Gestempelte Nachdrucke gleichnamiger Karten als Alternative anbieten.
+        // 6) Gestempelte Nachdrucke gleichnamiger Karten als Alternative anbieten.
         val reprintOf = LinkedHashMap<String, String>()
         val reprints = ArrayList<Pair<CardBrief, String>>()
         val originals = ranked.take(3).filter { it.score >= 60 && setIdOf(it.brief.id) !in stampedReprintSets }
         if (originals.isNotEmpty() && !asian) {
-            val pool = withContext(Dispatchers.IO) {
-                runCatching {
-                    stampedReprintSets.flatMap { setId ->
-                        TcgDexApi.setCards(lang, setId).map { it to lang } +
-                            if (english) TcgDexApi.setCards("en", setId).map { it to "en" } else emptyList()
-                    }.distinctBy { it.first.id }
-                }.getOrDefault(emptyList())
-            }
+            val pool = reprintPool(lang)
             for (original in originals) {
-                // Gleicher Name genügt nicht ("Pikachu" gibt es hundertfach): es muss dieselbe Karte sein.
-                val twin = pool.filter { CardTextParser.similarity(it.first.name, original.brief.name) >= 0.99 }
-                    .firstOrNull { (candidate, _) ->
-                        withContext(Dispatchers.IO) {
-                            runCatching { TcgDexApi.samePrint(candidate.id, original.brief.id) }.getOrDefault(false)
-                        }
-                    } ?: continue
+                val twin = twinOf(original.brief.id, original.brief.name, pool) ?: continue
                 if (reprintOf.putIfAbsent(twin.first.id, original.brief.id) == null) reprints += twin
             }
         }

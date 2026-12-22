@@ -22,6 +22,7 @@ data class CardNumber(val localId: String, val setTotal: Int?)
  * @param setCode aufgedrucktes Set-Kürzel neben der Nummer ("MEP", "SVI")
  * @param dexId Pokédex-Nummer aus der Zeile unter dem Bild ("Nr. 0103")
  * @param hp Kraftpunkte oben rechts
+ * @param attacks größer gedruckte Zeilen der unteren Hälfte, vermutlich Namen von Attacken
  * @param otherNumbers abweichende Lesarten der Kartennummer aus anderen Durchgängen
  */
 data class ParsedCard(
@@ -32,8 +33,9 @@ data class ParsedCard(
     val dexId: Int? = null,
     val hp: Int? = null,
     val otherNumbers: List<CardNumber> = emptyList(),
+    val attacks: List<String> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = names.isEmpty() && localId == null
+    val isEmpty: Boolean get() = names.isEmpty() && localId == null && attacks.isEmpty()
 
     /** Nummer samt Set (über Setgröße oder Kürzel): damit ist die Karte in der Regel eindeutig. */
     val hasSetNumber: Boolean get() = localId != null && (setTotal != null || setCode != null)
@@ -203,12 +205,31 @@ object CardTextParser {
             .sortedByDescending { it.height }
             .map { repairLogo(cleanName(it.text)) }
             .filter { name -> name.count { it.isLetter() } >= minLetters(name) }
-        // Nur wenn sonst nichts lesbar war, darf ein Kampfstil-Logo als Name gelten.
-        val real = printed.filterNot { isBadge(it) }.ifEmpty { printed }
-        val names = withEvolutionHint(real, pool).distinct().take(3)
+            .filterNot { isBadge(it) }
+        val names = withEvolutionHint(printed, pool).distinct().take(3)
 
-        return ParsedCard(names, localId, total, setCode, dexId, readHitPoints(topZone), otherNumbers)
+        return ParsedCard(names, localId, total, setCode, dexId, readHitPoints(topZone), otherNumbers, readAttacks(usable, minTop, span))
     }
+
+    /**
+     * Namen der Attacken: kurze Zeilen in der unteren Kartenhälfte, größer gedruckt als der Text darunter.
+     * Sie stehen in schlichter Schrift da und bleiben lesbar, wenn Name und Nummer im Glitzer untergehen.
+     */
+    private fun readAttacks(lines: List<OcrLine>, minTop: Int, span: Int): List<String> = lines
+        .filter { it.centerY > minTop + span * 0.45 && it.centerY < minTop + span * 0.86 }
+        .sortedByDescending { it.height }
+        .map { line -> spaces.replace(line.text.replace(Regex("""[^\p{L}'’ -]"""), " "), " ").trim(' ', '-', '\'') }
+        .filter { text ->
+            val letters = text.count { it.isLetter() }
+            letters in 5..30 && text.first().isUpperCase() && text.count { it == ' ' } <= 3 &&
+                fieldLabels.none { text.startsWith(it, ignoreCase = true) }
+        }
+        .distinct()
+        .take(3)
+
+    /** Beschriftungen unter den Attacken, die keine Attacken sind. */
+    private val fieldLabels =
+        listOf("Schwäche", "Schwache", "Resistenz", "Rückzug", "Ruckzug", "Weakness", "Resistance", "Retreat", "VMAX", "Illustr")
 
     /**
      * Ergänzt den Namen aus der Zeile "Entwickelt sich aus Mew-V". Sie ist schlicht gedruckt und oft
@@ -222,6 +243,15 @@ object CardTextParser {
         val star = names.any { it.endsWith(" VSTAR") } || pool.any { it.text.contains("VSTAR", ignoreCase = true) }
         return listOf("$base ${if (star) "VSTAR" else "VMAX"}") + names
     }
+
+    /** Die Zeile "Entwickelt sich aus …", auch verlesen ("Entwickeitsich als Mel"): sie nennt eine andere Karte. */
+    private fun isEvolutionLine(raw: String): Boolean {
+        if (evolves.containsMatchIn(raw)) return true
+        val letters = raw.lowercase().filter { it.isLetter() }
+        return evolutionStarts.any { letters.length > it.length && levenshtein(letters.take(it.length), it) <= it.length / 4 }
+    }
+
+    private val evolutionStarts = listOf("entwickeltsich", "evolvesfrom")
 
     private fun isBadge(name: String): Boolean {
         val word = name.lowercase().filter { it.isLetter() }
@@ -300,7 +330,7 @@ object CardTextParser {
 
     /** Entfernt KP-Angaben, Entwicklungsstufen und Sonderzeichen aus einer Namenszeile. */
     fun cleanName(raw: String): String {
-        if (evolves.containsMatchIn(raw)) return ""
+        if (isEvolutionLine(raw)) return ""
         var s = hitPoints.replace(raw, " ")
         s = stage.replace(s, " ")
         s = asianStage.replace(s, " ")

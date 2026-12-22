@@ -341,8 +341,29 @@ class CardTextParserTest {
         assertEquals("Glurak VMAX", name("Glurak VMAX"))
         for (plain in listOf("Vulpix", "Voltobal", "Vaporeon", "VULPIX", "Glurak ex", "Mr. Mime", "Kapu-Riki", "Fusionsangriff-Energie", "Team Rockets Mewtu"))
             assertEquals(plain, name(plain))
-        // Steht nur das Logo da, bleibt es als Suchbegriff erhalten.
-        assertEquals("Fusionsangriff", name("Fusionsangriff"))
+        assertNull(name("Fusionsangriff"))
+    }
+
+    /** Zweiter Scan vom Handy (Build 72): großer Name gar nicht gelesen, dafür die Zeile darunter falsch. */
+    @Test
+    fun attacksHelpWhenTheNameIsLost() {
+        val parsed = CardTextParser.parse(
+            listOf(
+                OcrLine("Entwickeitsich als Mel", 215, 245, 230, 600),
+                OcrLine("KP310", 90, 170, 980, 1220),
+                OcrLine("FUSIONS-", 220, 280, 900, 1260),
+                OcrLine("Cross-Fusionsangriff", 1190, 1250, 460, 1000),
+                OcrLine("Wähle 1 Attacke der Fusionsangriff-Pokémon auf deiner", 1262, 1296, 150, 1300),
+                OcrLine("Bank und setze sie als diese Attacke ein.", 1305, 1338, 150, 900),
+                OcrLine("Dyna-Wunder 130", 1400, 1458, 460, 1300),
+                OcrLine("Schwäche x2", 1600, 1630, 100, 400),
+                OcrLine("VMAX-Regel", 1680, 1720, 500, 900),
+            ),
+        )
+        assertTrue(parsed.names.isEmpty())
+        assertEquals(310, parsed.hp)
+        assertEquals(setOf("Cross-Fusionsangriff", "Dyna-Wunder"), parsed.attacks.toSet())
+        assertFalse(parsed.isEmpty)
     }
 
     @Test

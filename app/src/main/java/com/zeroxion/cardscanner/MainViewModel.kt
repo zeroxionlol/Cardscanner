@@ -454,7 +454,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 val known = current.candidates.firstOrNull { it.id == card.id }
                 val picked = card.copy(reprintOf = known?.reprintOf)
-                val merged = listOf(picked) + current.candidates.filterNot { it.id == card.id }
+                // Auch hier nach dem Jubiläums-Logo fragen können.
+                val twin = if (current.candidates.any { it.reprintOf == card.id }) null
+                else attempt { CardMatcher.stampedReprint(card) }.getOrNull()
+                val chosen = listOfNotNull(picked, twin)
+                val merged = chosen + current.candidates.filterNot { old -> chosen.any { it.id == old.id } }
                 _scan.value = current.copy(searching = false, candidates = merged, selected = picked)
             }
         }

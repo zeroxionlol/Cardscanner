@@ -249,6 +249,12 @@ object TcgDexApi {
         return parseBriefs(JSONArray(body)).filter { isPrinted(it.id) }
     }
 
+    /** Karten mit einer Attacke, deren Name [attack] enthält. Die API filtert Listen nur über die Stelle (0 = erste Attacke). */
+    fun searchByAttack(lang: String, attack: String): List<CardBrief> = (0..1).flatMap { index ->
+        val body = httpGet("$BASE/$lang/cards?attacks.$index.name=${enc(attack)}")
+        if (body == null) emptyList() else parseBriefs(JSONArray(body))
+    }.filter { isPrinted(it.id) }.distinctBy { it.id }
+
     /** Kleines Kartenbild als Datei-Inhalt, oder null. Ein Versuch mit kurzer Wartezeit: das Bild ist nur eine Hilfe. */
     fun smallImage(url: String): ByteArray? = try {
         val conn = URL(url).openConnection() as HttpURLConnection
