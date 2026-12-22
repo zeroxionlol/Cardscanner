@@ -104,6 +104,7 @@ import com.zeroxion.cardscanner.data.CardBrief
 import com.zeroxion.cardscanner.data.CardGroup
 import com.zeroxion.cardscanner.data.CardInfo
 import com.zeroxion.cardscanner.data.ScanLangs
+import com.zeroxion.cardscanner.data.StampPair
 import com.zeroxion.cardscanner.data.VARIANT_NORMAL
 import com.zeroxion.cardscanner.scan.FrameCrop
 import com.zeroxion.cardscanner.scan.ParsedCard
@@ -611,6 +612,7 @@ private fun WorkingPane(state: ScanState.Working, padding: PaddingValues) {
 private fun ResultPane(vm: MainViewModel, state: ScanState.Result, padding: PaddingValues) {
     val keyboard = LocalSoftwareKeyboardController.current
     val selected = state.selected
+    val stampPair = remember(state.candidates, selected) { StampPair.of(state.candidates, selected) }
     var variant by remember(selected?.id) { mutableStateOf(selected?.defaultVariant ?: VARIANT_NORMAL) }
     val groups by vm.groups.collectAsStateWithLifecycle()
     val scanGroupId by vm.scanGroupId.collectAsStateWithLifecycle()
@@ -688,8 +690,10 @@ private fun ResultPane(vm: MainViewModel, state: ScanState.Result, padding: Padd
                         )
                     }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        // Die Datenbank hat von vielen Nachdrucken noch kein Bild; das Original zeigt dasselbe Motiv.
+                        val borrowed = selected != null && selected.imageBase == null && selected.id == stampPair?.reprint?.id
                         CardArt(
-                            imageBase = selected?.imageBase,
+                            imageBase = if (borrowed) stampPair?.original?.imageBase else selected?.imageBase,
                             high = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -698,12 +702,16 @@ private fun ResultPane(vm: MainViewModel, state: ScanState.Result, padding: Padd
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Erkannte Karte",
+                            if (borrowed) "Bild ohne Logo" else "Erkannte Karte",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
+            }
+
+            if (stampPair != null) {
+                item { StampPicker(stampPair, selected, onSelect = { vm.selectCandidate(it) }) }
             }
 
             if (selected != null) {
@@ -759,6 +767,8 @@ private fun ResultPane(vm: MainViewModel, state: ScanState.Result, padding: Padd
                             items(state.candidates, key = { it.id }) { card ->
                                 CandidateChip(
                                     card = card,
+                                    imageBase = card.imageBase
+                                        ?: state.candidates.firstOrNull { it.id == card.reprintOf }?.imageBase,
                                     selected = card.id == selected?.id,
                                     onClick = { vm.selectCandidate(card) },
                                 )
@@ -860,8 +870,29 @@ private fun readSummary(parsed: ParsedCard): String {
     return "Gelesen: $name · $number"
 }
 
+/**
+ * Original und Nachdruck zeigen dasselbe Motiv und dieselbe Nummer, kosten aber verschieden viel.
+ * Das Logo erkennt die App nicht, deshalb fragt sie direkt unter den Bildern danach.
+ */
 @Composable
-private fun CandidateChip(card: CardInfo, selected: Boolean, onClick: () -> Unit) {
+private fun StampPicker(pair: StampPair, selected: CardInfo?, onSelect: (CardInfo) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Hat deine Karte das 30-Jahre-Logo?", style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((label, card) in listOf("Ohne" to pair.original, "Mit Logo" to pair.reprint)) {
+                val price = card.prices(card.defaultVariant)?.headline
+                SetChip(
+                    if (price != null) "$label · ${formatEuro(price)}" else label,
+                    selected = card.id == selected?.id,
+                    onClick = { onSelect(card) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CandidateChip(card: CardInfo, imageBase: String?, selected: Boolean, onClick: () -> Unit) {
     val outline = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
     Column(
         modifier = Modifier
@@ -872,7 +903,7 @@ private fun CandidateChip(card: CardInfo, selected: Boolean, onClick: () -> Unit
             .padding(8.dp),
     ) {
         CardArt(
-            imageBase = card.imageBase,
+            imageBase = imageBase,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(63f / 88f)
@@ -881,7 +912,7 @@ private fun CandidateChip(card: CardInfo, selected: Boolean, onClick: () -> Unit
         Spacer(Modifier.height(6.dp))
         Text(card.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
-            card.setName.ifBlank { card.id },
+            if (card.reprintOf != null) "Mit 30-Jahre-Logo" else card.setName.ifBlank { card.id },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,

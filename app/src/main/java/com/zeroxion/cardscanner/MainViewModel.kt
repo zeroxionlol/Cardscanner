@@ -452,8 +452,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _scan.value = current.copy(searching = false)
                 notify("Die Karte konnte nicht geladen werden.")
             } else {
-                val merged = listOf(card) + current.candidates.filterNot { it.id == card.id }
-                _scan.value = current.copy(searching = false, candidates = merged, selected = card)
+                val known = current.candidates.firstOrNull { it.id == card.id }
+                val picked = card.copy(reprintOf = known?.reprintOf)
+                val merged = listOf(picked) + current.candidates.filterNot { it.id == card.id }
+                _scan.value = current.copy(searching = false, candidates = merged, selected = picked)
             }
         }
     }

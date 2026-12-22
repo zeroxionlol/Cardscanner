@@ -33,6 +33,8 @@ data class CardInfo(
     val holo: Prices?,
     val priceUpdated: String?,
     val idProduct: Long?,
+    /** Bei einem Nachdruck mit Jubiläums-Logo: ID des Originals aus demselben Scan. Wird nicht gespeichert. */
+    val reprintOf: String? = null,
 ) {
     fun imageUrl(high: Boolean = false): String? =
         imageBase?.let { "$it/${if (high) "high" else "low"}.webp" }
@@ -55,6 +57,21 @@ data class CardInfo(
     }
 
     val defaultVariant: String get() = if (!hasNormal && hasHolo) VARIANT_HOLO else VARIANT_NORMAL
+}
+
+/** Dieselbe Karte ohne und mit aufgedrucktem Jubiläums-Logo. */
+data class StampPair(val original: CardInfo, val reprint: CardInfo) {
+    companion object {
+        /** Das Paar, zu dem [selected] gehört, sofern beide Drucke unter den Treffern sind. */
+        fun of(candidates: List<CardInfo>, selected: CardInfo?): StampPair? {
+            if (selected == null) return null
+            val reprint = candidates.firstOrNull {
+                it.reprintOf != null && (it.id == selected.id || it.reprintOf == selected.id)
+            } ?: return null
+            val original = candidates.firstOrNull { it.id == reprint.reprintOf } ?: return null
+            return StampPair(original, reprint)
+        }
+    }
 }
 
 data class CardBrief(
