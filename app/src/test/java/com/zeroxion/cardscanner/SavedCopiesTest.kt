@@ -115,7 +115,6 @@ class SavedCopiesTest {
             shadowOf(Looper.getMainLooper()).idle()
             vm.items.value.isNotEmpty()
         }
-        compose.onNodeWithText("Binder").performClick()
         compose.onNodeWithText("Scannen").performClick()
 
         showResult(vm, File(app.filesDir, "foto.jpg"))
