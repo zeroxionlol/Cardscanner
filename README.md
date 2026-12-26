@@ -25,7 +25,8 @@ zeigt den aktuellen Cardmarket-Preis und speichert Foto und Karte in deiner Samm
 - **Preise aktualisieren** – Ein Button für die ganze Sammlung, einer pro Karte. Im WLAN kommen
   alle Preise in einem Zug aus dem Preisführer von Cardmarket, unterwegs Karte für Karte über TCGdex.
 - **Kategorien** – Eigene Kategorien (z. B. „Lenas Karten“). Oben in der Kamera wählst du per
-  Dropdown, in welche Kategorie die nächsten Scans kommen.
+  Dropdown, in welche Kategorie die nächsten Scans kommen. Liegt eine gescannte Karte dort schon,
+  zeigt das Scan-Ergebnis es an; andere Kategorien zählen dabei nicht.
 - **Export und Import** – Über das Pfeil-Symbol auf der Wert-Kachel sicherst du die ganze Sammlung mit
   Fotos, Kategorien und Bindern in eine Datei und holst sie auf demselben oder einem neuen Handy zurück.
   Vor dem Import zeigt die App, was neu ist. Karten und Binder, die auf dem Handy anders sind als in der

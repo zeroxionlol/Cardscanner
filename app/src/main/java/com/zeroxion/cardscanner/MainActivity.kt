@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
@@ -46,6 +47,7 @@ import com.zeroxion.cardscanner.ui.BinderScreen
 import com.zeroxion.cardscanner.ui.CardscannerTheme
 import com.zeroxion.cardscanner.ui.CollectionScreen
 import com.zeroxion.cardscanner.ui.DetailScreen
+import com.zeroxion.cardscanner.ui.ScanControlsHeight
 import com.zeroxion.cardscanner.ui.ScanScreen
 
 class MainActivity : ComponentActivity() {
@@ -128,7 +130,12 @@ fun CardscannerApp(vm: MainViewModel = viewModel()) {
         // Ohne feste Schriftfarbe wäre Text auf dem durchsichtigen Hintergrund schwarz.
         contentColor = MaterialTheme.colorScheme.onBackground,
         snackbarHost = {
-            SnackbarHost(snackbar) { data ->
+            // Beim Scannen über die Bedienleiste rücken, sonst verdeckt die Meldung den Auslöser.
+            val scanning = detailItem == null && tab == TAB_SCAN
+            SnackbarHost(
+                hostState = snackbar,
+                modifier = Modifier.padding(bottom = if (scanning) ScanControlsHeight else 0.dp),
+            ) { data ->
                 Snackbar(
                     snackbarData = data,
                     shape = RoundedCornerShape(18.dp),

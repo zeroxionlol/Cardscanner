@@ -86,6 +86,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -103,6 +105,7 @@ import com.zeroxion.cardscanner.ScanState
 import com.zeroxion.cardscanner.data.CardBrief
 import com.zeroxion.cardscanner.data.CardGroup
 import com.zeroxion.cardscanner.data.CardInfo
+import com.zeroxion.cardscanner.data.SavedCopies
 import com.zeroxion.cardscanner.data.ScanLangs
 import com.zeroxion.cardscanner.data.StampPair
 import com.zeroxion.cardscanner.data.VARIANT_NORMAL
@@ -110,6 +113,9 @@ import com.zeroxion.cardscanner.scan.FrameCrop
 import com.zeroxion.cardscanner.scan.ParsedCard
 import com.zeroxion.cardscanner.scan.ScanFrame
 import java.io.File
+
+/** Höhe der Bedienleiste (Auslöser samt Abstand) über der Navigationsleiste. Meldungen erscheinen darüber. */
+internal val ScanControlsHeight = 92.dp
 
 @Composable
 fun ScanScreen(vm: MainViewModel, padding: PaddingValues) {
@@ -185,7 +191,7 @@ private fun CameraPane(vm: MainViewModel, padding: PaddingValues) {
 
     // Platz für Kopfzeile und Bedienleiste – dazwischen liegt der Rahmen, nichts verdeckt ihn.
     val topReserved = with(density) { (padding.calculateTopPadding() + 80.dp).toPx() }
-    val bottomReserved = with(density) { (padding.calculateBottomPadding() + 112.dp).toPx() }
+    val bottomReserved = with(density) { (padding.calculateBottomPadding() + ScanControlsHeight + 20.dp).toPx() }
 
     fun capture() {
         if (busy) return
@@ -338,7 +344,8 @@ private fun CameraPane(vm: MainViewModel, padding: PaddingValues) {
                     .padding(8.dp)
                     .clip(CircleShape)
                     .background(if (granted && !busy) Gold else Color.Gray)
-                    .clickable(enabled = granted && !busy) { capture() },
+                    .clickable(enabled = granted && !busy) { capture() }
+                    .semantics { contentDescription = "Foto aufnehmen" },
                 contentAlignment = Alignment.Center,
             ) {
                 if (busy) {
@@ -616,6 +623,10 @@ private fun ResultPane(vm: MainViewModel, state: ScanState.Result, padding: Padd
     var variant by remember(selected?.id) { mutableStateOf(selected?.defaultVariant ?: VARIANT_NORMAL) }
     val groups by vm.groups.collectAsStateWithLifecycle()
     val scanGroupId by vm.scanGroupId.collectAsStateWithLifecycle()
+    val collection by vm.items.collectAsStateWithLifecycle()
+    val savedCopies = remember(selected, collection, groups, scanGroupId) {
+        selected?.let { SavedCopies.of(it, collection, groups, scanGroupId) }
+    }
     var query by rememberSaveable(state.photo.path) { mutableStateOf(state.parsed.names.firstOrNull() ?: "") }
 
     Column(
@@ -652,6 +663,9 @@ private fun ResultPane(vm: MainViewModel, state: ScanState.Result, padding: Padd
                 Icon(Icons.Rounded.Close, contentDescription = "Verwerfen")
             }
         }
+
+        // Außerhalb der Liste, damit der Hinweis auch beim Wählen der Kategorie weiter unten sichtbar bleibt.
+        if (savedCopies != null) SavedCopiesNotice(savedCopies)
 
         LazyColumn(
             modifier = Modifier.weight(1f),
@@ -854,6 +868,30 @@ private fun ResultPane(vm: MainViewModel, state: ScanState.Result, padding: Padd
             ) {
                 Text("Zur Sammlung", fontWeight = FontWeight.Bold)
             }
+        }
+    }
+}
+
+/** Die Karte liegt schon in der gewählten Kategorie. */
+@Composable
+private fun SavedCopiesNotice(copies: SavedCopies) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 10.dp)
+            .glass(RoundedCornerShape(18.dp), tint = Gold, strength = 1.6f)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(Icons.Rounded.Layers, contentDescription = null, tint = Gold)
+        Column {
+            Text(copies.title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                copies.details,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
